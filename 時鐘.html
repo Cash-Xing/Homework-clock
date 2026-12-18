@@ -88,6 +88,54 @@
             color: #b8bfd6;
         }
 
+        /* 選到的城市的天氣、日出日落、月相、浪高（Open-Meteo） */
+        .weather {
+            margin-top: 4px;
+            min-height: 20px;
+            font-size: 15px;
+            color: #cfe0f5;
+            display: flex;               /* 跟底部說明一樣：每一項不斷行，寬度不夠時整項換到下一行 */
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0 1.2em;
+        }
+
+        .weather span {
+            white-space: nowrap;
+        }
+
+        /* 右上角的全螢幕按鈕 */
+        .fullscreen {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            font: 14px "Microsoft JhengHei", sans-serif;
+            padding: 4px 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(214, 186, 145, 0.5);
+            background: rgba(6, 16, 34, 0.55);
+            color: #e2cca6;
+            cursor: pointer;
+        }
+
+        .fullscreen:hover {
+            background: rgba(214, 186, 145, 0.25);
+        }
+
+        /* 資料來源標示（Open-Meteo 的資料採用 CC BY 4.0，需要註明出處） */
+        .credit {
+            position: fixed;
+            right: 12px;
+            bottom: 8px;
+            font-size: 11px;
+            color: #6f7b98;
+            text-decoration: none;
+        }
+
+        .credit:hover {
+            color: #b8bfd6;
+        }
+
         /* 錶盤上的文字 */
         .numeral {
             font-family: Bahnschrift, "Arial Narrow", Arial, sans-serif;
@@ -378,6 +426,7 @@
     <div class="info">
         <div class="digital" id="digital">00:00:00</div>
         <div class="date" id="date"></div>
+        <div class="weather" id="weather"></div>
         <div class="crown-panel">
             <div class="modes" id="modes">
                 <button>調時間</button>
@@ -392,9 +441,13 @@
             <div class="crown-hint">
                 <span>轉動錶冠：滾動滑鼠滾輪，或按住右上角的錶冠上下拖曳</span>
                 <span>點一下錶冠：換模式</span>
+                <span>F：全螢幕</span>
             </div>
         </div>
     </div>
+
+    <button class="fullscreen" id="fullscreenBtn">全螢幕</button>
+    <a class="credit" href="https://open-meteo.com/" target="_blank" rel="noopener">天氣資料：Open-Meteo.com（CC BY 4.0）</a>
 
     <script>
         const SVG_NS = "http://www.w3.org/2000/svg";
@@ -521,6 +574,7 @@
             dateText.textContent = (cityIndex ? city.name + "　" : "") +
                 `${t.getUTCFullYear()} 年 ${t.getUTCMonth() + 1} 月 ${t.getUTCDate()} 日　星期${weekdays[t.getUTCDay()]}`;
 
+            updateSky(now + timeOffset, city, h * 60 + m + s / 60); // 天氣、自動夜光、浪高（第 11 段）
             updateTimer(now, minuteAngle);
             renderStatus(now);
         }
@@ -559,17 +613,21 @@
             }
         }
 
+        // 波浪大小：1 = 原本的樣子；第 11 段依選到城市附近海面的真實浪高調整 waveAmpTarget，
+        // waveAmp 在動畫迴圈裡慢慢追上去，換城市時水面才不會突然跳一下
+        let waveAmp = 1, waveAmpTarget = 1;
+
         // 垂直晃動：三個不同波長、速度的正弦波疊加，形成左右傳遞的波浪
         function waveDY(x, t) {
-            return 2.8 * Math.sin(2 * Math.PI * (x / 320 - t / 3.2))
-                 + 1.6 * Math.sin(2 * Math.PI * (x / 150 + t / 2.1))
-                 + 0.8 * Math.sin(2 * Math.PI * (x / 60 - t / 1.3));
+            return waveAmp * (2.8 * Math.sin(2 * Math.PI * (x / 320 - t / 3.2))
+                            + 1.6 * Math.sin(2 * Math.PI * (x / 150 + t / 2.1))
+                            + 0.8 * Math.sin(2 * Math.PI * (x / 60 - t / 1.3)));
         }
 
         // 水平晃動：讓水面的反光左右輕輕蕩漾
         function waveDX(y, t) {
-            return 2.4 * Math.sin(2 * Math.PI * (y / 40 - t / 2.5))
-                 + 1.2 * Math.sin(2 * Math.PI * (y / 17 + t / 1.7));
+            return waveAmp * (2.4 * Math.sin(2 * Math.PI * (y / 40 - t / 2.5))
+                            + 1.2 * Math.sin(2 * Math.PI * (y / 17 + t / 1.7)));
         }
 
         function makeCanvas(w, h) {
@@ -924,7 +982,7 @@
 
         let dragging = false, lastTrail = null;
         addEventListener("pointerdown", e => {
-            if (e.button !== 0 || e.target.closest?.("button")) return; // 點按鈕時不冒泡
+            if (e.button !== 0 || e.target.closest?.("button, a")) return; // 點按鈕、連結時不冒泡
             const p = toImagePoint(e);
             if (!isUnderwater(p)) return;
             dragging = true;
@@ -1083,6 +1141,7 @@
             const t = now / 1000;
             const dt = Math.min(0.1, (now - lastTime) / 1000); // 切換分頁回來時不要一次跳太多
             lastTime = now;
+            waveAmp += (waveAmpTarget - waveAmp) * Math.min(1, dt * 0.8); // 約 2～3 秒換到新的浪高
             drawWater(t);
             updatePhotoBubbles(t, dt);
             updateBubbles(t, dt);
@@ -1108,21 +1167,24 @@
         let mode = 0;
         let timeOffset = 0;  // 調時間：比真實時間快（正）或慢（負）多少毫秒
         let cityIndex = 0;   // 世界時間：目前選到的城市
-        let night = 0;       // 夜光：0 = 白天，1 = 全暗只剩夜光
+        let nightManual = null; // 夜光：用錶冠手動調的亮度（0 = 白天，1 = 全暗只剩夜光）；null = 自動
+        let nightAuto = 0;      // 依選到城市的日出、日落算出來的天色（第 11 段）
         const timer = { set: 0, startAt: 0, endAt: 0, running: false, doneAt: -1e9 };
         const crown = { angle: 0, spin: 0, step: 0, drag: null, drawn: false };
 
         // 世界時間的城市；電腦所在的時區排第一個（當作「本地」）
+        //   lat, lon  城市的經緯度（查天氣、日出日落用）
+        //   sea       附近海面的經緯度（查浪高用；巴黎、倫敦這種不靠海的城市，用最近的海）
         const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const CITIES = [
-            { name: "台北", tz: "Asia/Taipei" },
-            { name: "東京", tz: "Asia/Tokyo" },
-            { name: "雪梨", tz: "Australia/Sydney" },
-            { name: "杜拜", tz: "Asia/Dubai" },
-            { name: "巴黎", tz: "Europe/Paris" },
-            { name: "倫敦", tz: "Europe/London" },
-            { name: "紐約", tz: "America/New_York" },
-            { name: "洛杉磯", tz: "America/Los_Angeles" }
+            { name: "台北", tz: "Asia/Taipei", lat: 25.04, lon: 121.56, sea: [25.2, 121.8] },          // 基隆外海
+            { name: "東京", tz: "Asia/Tokyo", lat: 35.68, lon: 139.69, sea: [35.2, 139.4] },           // 相模灣
+            { name: "雪梨", tz: "Australia/Sydney", lat: -33.87, lon: 151.21, sea: [-33.85, 151.35] }, // 雪梨外海
+            { name: "杜拜", tz: "Asia/Dubai", lat: 25.2, lon: 55.27, sea: [25.3, 55.2] },              // 波斯灣
+            { name: "巴黎", tz: "Europe/Paris", lat: 48.86, lon: 2.35, sea: [49.7, -0.2] },            // 塞納灣
+            { name: "倫敦", tz: "Europe/London", lat: 51.51, lon: -0.13, sea: [51.5, 1.5] },           // 泰晤士河口外
+            { name: "紐約", tz: "America/New_York", lat: 40.71, lon: -74.01, sea: [40.45, -73.8] },   // 紐約灣
+            { name: "洛杉磯", tz: "America/Los_Angeles", lat: 34.05, lon: -118.24, sea: [33.9, -118.6] } // 聖塔莫尼卡灣
         ];
         {
             const i = CITIES.findIndex(c => c.tz === LOCAL_TZ);
@@ -1166,7 +1228,7 @@
             if (mode === 0) {
                 timeOffset += deg * 6000;            // 每轉 1 度 = 6 秒，滾輪一格（50 度）= 5 分鐘
             } else if (mode === 3) {
-                setNight(night + deg / 300);         // 滾輪約 6 格從白天到全暗
+                setNight((nightManual ?? nightAuto) + deg / 300); // 滾輪約 6 格從白天到全暗；一轉就改成手動
             } else {
                 crown.step += deg;                   // 世界時間、倒數計時：每累積 45 度算「一格」
                 const steps = Math.trunc(crown.step / 45);
@@ -1186,11 +1248,18 @@
             mode = (m + MODES.length) % MODES.length;
             crown.step = 0;
             modeButtons.forEach((b, i) => b.classList.toggle("active", i === mode));
+            if (mode === 2) askNotifyPermission(); // 第一次進倒數模式時，詢問能不能發通知
             renderStatus(Date.now());
         }
 
+        // v = 手動的亮度；null = 回到自動（跟著日出日落）
         function setNight(v) {
-            night = Math.max(0, Math.min(1, v));
+            nightManual = v === null ? null : Math.max(0, Math.min(1, v));
+            applyNight();
+        }
+
+        function applyNight() {
+            const night = nightManual ?? nightAuto;
             nightShade.style.opacity = night * 0.82;
             lume.style.opacity = Math.min(1, night * 1.3);
         }
@@ -1253,6 +1322,8 @@
             splash.t = 0;
             splash.burst = false;
             splash.period = 3;
+            playChime();       // 提示音（第 12 段）
+            notifyTimerDone(); // 系統通知：切到別的視窗也看得到
         }
 
         // --- 狀態文字 ---
@@ -1297,9 +1368,13 @@
                 } else {
                     text = "轉動錶冠設定分鐘（最多 60 分鐘）";
                 }
+            } else if (nightManual !== null) {
+                text = `夜光 ${Math.round(nightManual * 100)}%（手動）`;
+                canReset = true;                     // 重設 = 回到自動
             } else {
-                text = night > 0 ? `夜光 ${Math.round(night * 100)}%` : "轉動錶冠讓天色變暗，刻度和指針會發出夜光";
-                canReset = night > 0;
+                const w = weather[CITIES[cityIndex].tz];
+                text = w ? `自動：日落 ${hhmm(w.sunset)} 變暗、日出 ${hhmm(w.sunrise)} 變亮　轉錶冠改手動`
+                         : "轉動錶冠讓天色變暗，刻度和指針會發出夜光";
             }
             if (timer.running && mode !== 2) text += `　｜　倒數 ${mmss(timer.endAt - now)}`; // 其他模式也看得到倒數
             if (statusText.textContent !== text) statusText.textContent = text;
@@ -1311,7 +1386,7 @@
             if (mode === 0) timeOffset = 0;
             else if (mode === 1) cityIndex = 0;
             else if (mode === 2) { timer.running = false; timer.set = 0; }
-            else setNight(0);
+            else setNight(null);
             updateClock();
         });
 
@@ -1335,7 +1410,7 @@
 
         // 按住錶冠上下拖曳 = 轉動；沒拖動就放開 = 點一下，換下一個模式
         addEventListener("pointerdown", e => {
-            if (e.button !== 0 || e.target.closest?.("button")) return;
+            if (e.button !== 0 || e.target.closest?.("button, a")) return;
             if (!isOverCrown(toImagePoint(e))) return;
             crown.drag = { y: e.clientY, moved: 0 };
             document.body.style.cursor = "grabbing";
@@ -1360,9 +1435,11 @@
         });
         addEventListener("pointercancel", () => crown.drag = null);
 
-        // 鍵盤：↑↓ 轉錶冠，←→ 換模式
+        // 鍵盤：↑↓ 轉錶冠，←→ 換模式，F 全螢幕
         addEventListener("keydown", e => {
+            if (e.ctrlKey || e.altKey || e.metaKey) return; // 留給瀏覽器的快捷鍵
             if (e.key === "ArrowUp") turnCrown(15);
+            else if (e.key === "f" || e.key === "F") toggleFullscreen();
             else if (e.key === "ArrowDown") turnCrown(-15);
             else if (e.key === "ArrowRight") setMode(mode + 1);
             else if (e.key === "ArrowLeft") setMode(mode - 1);
@@ -1427,6 +1504,189 @@
             ctx.fillRect(x, y, w, h);
             ctx.restore();
         }
+
+        // ===== 11. 串接 Open-Meteo：天氣、日出日落、月相、浪高 =====
+        // Open-Meteo 免費、不用 API 金鑰，非商業用途可以直接從網頁呼叫（資料出處標在右下角）
+        const weather = {};           // 時區 → { temp, code, isDay, sunrise, sunset（當地第幾分鐘）, moon, moonAt }
+        const waves = {};             // 時區 → 附近海面的浪高（公尺）
+        let weatherState = "loading"; // loading → ok／error
+        const weatherText = document.getElementById("weather");
+
+        // WMO 天氣代碼 → [文字, 符號]
+        const WEATHER_CODES = {
+            0: ["晴", "☀️"], 1: ["大致晴朗", "🌤️"], 2: ["多雲", "⛅"], 3: ["陰天", "☁️"],
+            45: ["霧", "🌫️"], 48: ["霧凇", "🌫️"],
+            51: ["小毛毛雨", "🌦️"], 53: ["毛毛雨", "🌦️"], 55: ["大毛毛雨", "🌧️"], 56: ["凍毛毛雨", "🌧️"], 57: ["凍毛毛雨", "🌧️"],
+            61: ["小雨", "🌧️"], 63: ["中雨", "🌧️"], 65: ["大雨", "🌧️"], 66: ["凍雨", "🌧️"], 67: ["凍雨", "🌧️"],
+            71: ["小雪", "🌨️"], 73: ["中雪", "🌨️"], 75: ["大雪", "❄️"], 77: ["冰霰", "🌨️"],
+            80: ["小陣雨", "🌦️"], 81: ["陣雨", "🌧️"], 82: ["大陣雨", "⛈️"], 85: ["陣雪", "🌨️"], 86: ["大陣雪", "❄️"],
+            95: ["雷雨", "⛈️"], 96: ["雷雨夾冰雹", "⛈️"], 99: ["強雷雨夾冰雹", "⛈️"]
+        };
+        // 月相（API 給 0～1：0 = 新月、0.25 = 上弦、0.5 = 滿月、0.75 = 下弦）
+        const MOON_PHASES = [
+            ["新月", "🌑"], ["眉月", "🌒"], ["上弦月", "🌓"], ["盈凸月", "🌔"],
+            ["滿月", "🌕"], ["虧凸月", "🌖"], ["下弦月", "🌗"], ["殘月", "🌘"]
+        ];
+        const SYNODIC_DAYS = 29.530589; // 月亮圓缺一輪的天數
+
+        // "2026-12-18T17:07" → 當地第幾分鐘（17 × 60 + 7）
+        const minutesOf = iso => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+        const hhmm = min => `${pad(Math.floor(min / 60))}:${pad(Math.floor(min % 60))}`;
+
+        async function getJSON(url) {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return [].concat(await res.json()); // 只查一個地點時回傳物件，查多個時回傳陣列
+        }
+
+        // 一次查完所有城市：天氣一個請求、浪高一個請求（經緯度用逗號串起來）
+        async function loadWeather() {
+            const cities = CITIES.filter(c => c.lat !== undefined);
+            if (!cities.length) return;
+            const list = f => cities.map(f).join(",");
+            const [forecast, marine] = await Promise.allSettled([
+                getJSON("https://api.open-meteo.com/v1/forecast" +
+                    `?latitude=${list(c => c.lat)}&longitude=${list(c => c.lon)}` +
+                    "&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset,moon_phase" +
+                    "&timezone=auto&forecast_days=1"),
+                getJSON("https://marine-api.open-meteo.com/v1/marine" +
+                    `?latitude=${list(c => c.sea[0])}&longitude=${list(c => c.sea[1])}` +
+                    "&current=wave_height&cell_selection=sea")
+            ]);
+            applyWeather(cities, forecast.value, marine.value);
+        }
+
+        // 把 API 的回應整理進 weather、waves；失敗的那一個是 undefined，就保留上一次的資料
+        function applyWeather(cities, forecast, marine) {
+            if (forecast) cities.forEach((c, i) => {
+                const f = forecast[i];
+                weather[c.tz] = {
+                    temp: f.current.temperature_2m,
+                    code: f.current.weather_code,
+                    isDay: f.current.is_day === 1,
+                    sunrise: minutesOf(f.daily.sunrise[0]), // timezone=auto：回傳的已經是當地時間
+                    sunset: minutesOf(f.daily.sunset[0]),
+                    moon: f.daily.moon_phase[0],
+                    moonAt: Date.parse(f.daily.time[0] + "T12:00:00Z") // 當作那天中午的月相
+                };
+            });
+            if (marine) cities.forEach((c, i) => {
+                const wave = marine[i]?.current?.wave_height;
+                if (wave != null) waves[c.tz] = wave;
+            });
+            weatherState = Object.keys(weather).length ? "ok" : "error";
+            updateClock();
+        }
+
+        // 每次更新時鐘時呼叫：ms = 錶上顯示的時刻，min = 那個城市當地的第幾分鐘
+        function updateSky(ms, city, min) {
+            const w = weather[city.tz];
+
+            // 自動夜光：日落前 10 分鐘開始變暗，40 分鐘後全暗；日出前 30 分鐘開始變亮，日出後 10 分鐘全亮
+            // 用的是錶上的時間，所以調時間、換城市，天色都會跟著變
+            const AUTO_MAX = 0.9;
+            const auto = w ? AUTO_MAX * Math.min(1, Math.max(0, (min - w.sunset + 10) / 40, (w.sunrise + 10 - min) / 40)) : 0;
+            if (Math.abs(auto - nightAuto) > 0.001) {
+                nightAuto = auto;
+                applyNight();
+            }
+
+            // 浪高 → 水波大小：1 公尺左右是原本的樣子，浪越高水晃得越大
+            const wave = waves[city.tz];
+            waveAmpTarget = wave === undefined ? 1 : Math.min(1.8, Math.max(0.35, 0.35 + 0.65 * wave));
+
+            // 天氣那一行
+            let parts = [];
+            if (w) {
+                const [desc, icon] = WEATHER_CODES[w.code] ?? ["", ""];
+                const moon = (((w.moon + (ms - w.moonAt) / 86400000 / SYNODIC_DAYS) % 1) + 1) % 1;
+                const [moonName, moonIcon] = MOON_PHASES[Math.round(moon * 8) % 8];
+                parts = [
+                    `${w.code === 0 && !w.isDay ? "🌙" : icon} ${desc} ${Math.round(w.temp)}°C`,
+                    `日出 ${hhmm(w.sunrise)}　日落 ${hhmm(w.sunset)}`,
+                    `${moonIcon} ${moonName}`
+                ];
+            } else if (city.lat !== undefined) {
+                parts = [weatherState === "error" ? "天氣資料載入失敗（需要網路）" : "天氣載入中…"];
+            }
+            if (wave !== undefined) parts.push(`🌊 浪高 ${wave.toFixed(1)} m`);
+
+            const key = parts.join("|");
+            if (weatherText.dataset.key !== key) { // 有變才重畫
+                weatherText.dataset.key = key;
+                weatherText.replaceChildren(...parts.map(p => Object.assign(document.createElement("span"), { textContent: p })));
+            }
+        }
+
+        loadWeather();
+        setInterval(loadWeather, 15 * 60000); // 每 15 分鐘更新一次
+
+        // ===== 12. 倒數計時的提示音、系統通知，與全螢幕 =====
+        // 瀏覽器規定使用者點過或按過鍵之後，網頁才能出聲音，所以在點擊／按鍵時先把音效準備好
+        let audioCtx = null;
+        function unlockAudio() {
+            if (!window.AudioContext) return;
+            audioCtx ??= new AudioContext();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+        }
+        addEventListener("pointerdown", unlockAudio);
+        addEventListener("keydown", unlockAudio);
+
+        // 「叮叮叮」三個音一組，響三次
+        function playChime() {
+            if (!audioCtx || audioCtx.state !== "running") return;
+            const start = audioCtx.currentTime + 0.05;
+            const notes = [1318.5, 1046.5, 784]; // E6、C6、G5
+            for (let round = 0; round < 3; round++) {
+                notes.forEach((freq, i) => bell(freq, start + round * 1.3 + i * 0.2));
+            }
+        }
+
+        // 一聲鐘響：基音加上兩個鐘聲特有的泛音，快速敲響後慢慢衰減
+        function bell(freq, at) {
+            const out = audioCtx.createGain();
+            out.gain.setValueAtTime(0.0001, at);
+            out.gain.exponentialRampToValueAtTime(0.15, at + 0.01);
+            out.gain.exponentialRampToValueAtTime(0.0001, at + 1.4);
+            out.connect(audioCtx.destination);
+            for (const [ratio, level] of [[1, 1], [2.76, 0.3], [5.4, 0.1]]) {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.frequency.value = freq * ratio;
+                g.gain.value = level;
+                osc.connect(g).connect(out);
+                osc.start(at);
+                osc.stop(at + 1.5);
+            }
+        }
+
+        // 系統通知：要先取得使用者同意（只問一次，之後照使用者的選擇）
+        function askNotifyPermission() {
+            if ("Notification" in window && Notification.permission === "default") {
+                Promise.resolve(Notification.requestPermission()).catch(() => {});
+            }
+        }
+        function notifyTimerDone() {
+            if (!("Notification" in window) || Notification.permission !== "granted") return;
+            try {
+                new Notification("⏰ 時間到！", { body: "倒數計時結束了。", tag: "clock-timer" });
+            } catch { /* 有些瀏覽器（例如手機）不能直接 new Notification，就只靠畫面和聲音提醒 */ }
+        }
+
+        // 全螢幕：右上角的按鈕或按 F
+        const fullscreenBtn = document.getElementById("fullscreenBtn");
+        function toggleFullscreen() {
+            if (document.fullscreenElement) document.exitFullscreen();
+            else document.documentElement.requestFullscreen?.().catch(() => {});
+        }
+        fullscreenBtn.hidden = !document.fullscreenEnabled;
+        fullscreenBtn.addEventListener("click", e => {
+            toggleFullscreen();
+            e.currentTarget.blur(); // 不要留著焦點，免得之後按空白鍵又切換一次
+        });
+        document.addEventListener("fullscreenchange", () => {
+            fullscreenBtn.textContent = document.fullscreenElement ? "離開全螢幕" : "全螢幕";
+        });
 
         // ===== 開始走時 =====
         setMode(0);
