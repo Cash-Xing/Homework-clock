@@ -1,0 +1,16 @@
+{
+    "name": "海中的時鐘",
+    "short_name": "時鐘",
+    "description": "浮在水面上的手錶時鐘：世界時間、倒數計時、碼錶、鬧鐘與即時天氣。",
+    "lang": "zh-Hant",
+    "start_url": "./時鐘.html",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#0b1a33",
+    "theme_color": "#0b1a33",
+    "icons": [
+        { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}

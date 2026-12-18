@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>時鐘</title>
+    <meta name="theme-color" content="#0b1a33">
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
     <style>
         * {
             margin: 0;
@@ -12,9 +15,13 @@
         }
 
         body {
-            height: 100vh;
+            position: fixed;     /* 固定在螢幕上：手機瀏覽器才不會因為 1920px 寬的舞台把整頁撐寬、縮小顯示 */
+            inset: 0;
             overflow: hidden;
-            background: #0b1a33;
+            /* 直式手機時舞台上下露出來的地方；晚上跟夜光的暗幕一樣變暗 */
+            background:
+                linear-gradient(rgba(0, 5, 15, var(--night, 0)), rgba(0, 5, 15, var(--night, 0))),
+                linear-gradient(to bottom, #040b18, #0b1a33 55%, #08162c);
             font-family: "Microsoft JhengHei", sans-serif;
             color: #f0f0f0;
             user-select: none;   /* 拖曳冒氣泡時不要反白選到文字 */
@@ -35,7 +42,13 @@
             top: 50%;
             width: 1920px;
             height: 1056px;
-            transform: translate(-50%, -50%) scale(var(--scale, 1));
+            transform: translate(-50%, -50%);     /* 實際的縮放、位移、視差由 JS 設定（第 1 段） */
+        }
+
+        /* 直式手機：舞台上下邊緣淡出，跟背景色接在一起 */
+        body.portrait .stage {
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 86%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 86%, transparent 100%);
         }
 
         .stage img,
@@ -66,12 +79,74 @@
             mix-blend-mode: plus-lighter; /* 支援的瀏覽器用精確相加，不支援就退回 screen */
         }
 
+        /* 水下的光：只會讓畫面變亮，用相加（或 screen）疊上去 */
+        #causticCanvas,
+        #surfaceCanvas {
+            mix-blend-mode: screen;
+            mix-blend-mode: plus-lighter;
+        }
+
+        #rayCanvas,
+        #moteCanvas {
+            mix-blend-mode: screen;
+        }
+
+        /* 跟著手錶一起浮沉的圖層（每一幀由 JS 設定 transform） */
+        .rig {
+            will-change: transform;
+        }
+
+        /* 陰天、起霧：蓋一層灰藍色的霧氣，降低對比 */
+        #haze {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 3s;
+            background: linear-gradient(to bottom, rgba(150, 166, 188, 0.6), rgba(112, 132, 158, 0.42) 45%, rgba(64, 84, 112, 0.3));
+        }
+
+        /* 雷雨的閃電、晚上的月光：疊在夜光的暗幕上面，晚上也看得到 */
+        #flash {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            background: radial-gradient(ellipse 70% 60% at 30% 10%, #f4f7ff, #b8c8ee 60%, #7d92c8);
+            mix-blend-mode: screen;
+        }
+
+        #moonCanvas {
+            mix-blend-mode: screen;
+        }
+
+        #moonGlow {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            background: radial-gradient(circle at 82% 4%, rgba(205, 220, 255, 0.35), rgba(160, 185, 235, 0.12) 18%, transparent 42%);
+            mix-blend-mode: screen;
+        }
+
+        /* 暗角：以視窗為準（不跟著舞台縮放），四周與水底壓暗 */
+        #atmosphere {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse 80% 75% at 50% 42%, transparent 55%, rgba(0, 4, 14, 0.55) 100%),
+                linear-gradient(to bottom, rgba(0, 6, 18, 0.3) 0%, transparent 22%, transparent 60%, rgba(0, 8, 24, 0.5) 100%);
+        }
+
         /* 數字時間與日期 */
         .info {
             position: fixed;
             left: 50%;
             bottom: 5vh;
             transform: translateX(-50%);
+            width: max-content;               /* 不然寬度會被擠成半個視窗，按鈕提早換行 */
+            max-width: calc(100vw - 24px);
             text-align: center;
             text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9); /* 讓文字在背景圖上更清楚 */
         }
@@ -120,6 +195,41 @@
 
         .fullscreen:hover {
             background: rgba(214, 186, 145, 0.25);
+        }
+
+        /* 左上角的開關：整點報時、海浪聲、滴答聲、螢幕常亮 */
+        .toggles {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            right: 130px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .toggles button {
+            font: 13px "Microsoft JhengHei", sans-serif;
+            padding: 3px 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(214, 186, 145, 0.35);
+            background: rgba(6, 16, 34, 0.55);
+            color: #8c97b3;
+            cursor: pointer;
+        }
+
+        .toggles button:hover {
+            background: rgba(214, 186, 145, 0.18);
+        }
+
+        .toggles button[aria-pressed="true"] {
+            color: #e2cca6;
+            border-color: rgba(214, 186, 145, 0.7);
+            background: rgba(214, 186, 145, 0.16);
+        }
+
+        .toggles button[hidden] {
+            display: none;
         }
 
         /* 資料來源標示（Open-Meteo 的資料採用 CC BY 4.0，需要註明出處） */
@@ -189,6 +299,8 @@
 
         .modes {
             display: inline-flex;
+            flex-wrap: wrap;           /* 手機上一行放不下就換行 */
+            justify-content: center;
             gap: 6px;
         }
 
@@ -231,6 +343,11 @@
             display: none;
         }
 
+        .reset.primary {
+            border-color: #d6ba91;
+            color: #f3e3c6;
+        }
+
         /* 兩句說明各自不斷行；寬度不夠時整句移到下一行 */
         .crown-hint {
             margin-top: 2px;
@@ -257,20 +374,62 @@
                 opacity: 0.25;
             }
         }
+
+        /* 直式手機：文字縮小一點，手錶放在畫面上方、文字在下方 */
+        body.portrait .info {
+            width: 100%;
+            padding: 0 10px;
+            bottom: 3vh;
+        }
+
+        body.portrait .digital {
+            font-size: 42px;
+        }
+
+        body.portrait .date {
+            font-size: 17px;
+        }
+
+        body.portrait .weather {
+            font-size: 13px;
+        }
+
+        body.portrait .modes button {
+            padding: 4px 11px;
+        }
+
+        body.portrait .crown-status {
+            font-size: 13px;
+        }
+
+        body.portrait .credit {
+            display: none;      /* 手機版把出處放到說明文字的最後一行（見 .crown-hint） */
+        }
+
+        .crown-hint .credit-inline {
+            display: none;
+        }
+
+        body.portrait .crown-hint .credit-inline {
+            display: inline;
+        }
     </style>
 </head>
 <body>
     <div class="stage" id="stage">
         <img src="background.webp" alt="" id="bgImg">
 
-        <!-- 擦掉原本氣泡後的背景（蓋在原圖上面） -->
+        <!-- 擦掉原本氣泡（和手錶）後的背景（蓋在原圖上面） -->
         <canvas id="bgCanvas"></canvas>
 
-        <!-- 會動的水面（在錶盤下面） -->
+        <!-- 從照片切出來的手錶（第 8-3 段）：跟著水波上下浮沉、左右搖擺 -->
+        <canvas id="watchCanvas" class="rig"></canvas>
+
+        <!-- 會動的水面（在錶盤下面；蓋在手錶上，水線才會留在水面上，看起來是手錶在水裡浮沉） -->
         <canvas id="waveCanvas"></canvas>
 
         <!-- viewBox 與背景圖同尺寸，裡面的座標 = 圖片上的像素座標 -->
-        <svg viewBox="0 0 1920 1056">
+        <svg viewBox="0 0 1920 1056" id="dialSvg" class="rig">
             <defs>
                 <!-- 錶盤底色：中央偏右下是霧面鋼藍，往外漸暗到接近黑色（照片取色） -->
                 <radialGradient id="dialGrad" gradientUnits="userSpaceOnUse" cx="8" cy="14" r="100">
@@ -372,23 +531,38 @@
         </svg>
 
         <!-- 錶面上的水波（跟外面的水面同步晃動） -->
-        <canvas id="dialWaveCanvas"></canvas>
+        <canvas id="dialWaveCanvas" class="rig"></canvas>
+
+        <!-- 水下的光影（第 8-2 段）：錶殼錶帶上游動的光紋、斜射下來的光束、水面的反光與漣漪、漂浮的微粒 -->
+        <canvas id="causticCanvas"></canvas>
+        <canvas id="rayCanvas"></canvas>
+        <canvas id="surfaceCanvas"></canvas>
+        <canvas id="moteCanvas"></canvas>
 
         <!-- 氣泡：照片裡原本的氣泡、額外新增的氣泡 -->
         <canvas id="photoBubbleCanvas"></canvas>
         <canvas id="bubbleCanvas"></canvas>
 
         <!-- 錶耳旁邊的水花 -->
-        <canvas id="splashCanvas"></canvas>
+        <canvas id="splashCanvas" class="rig"></canvas>
 
         <!-- 錶冠轉動時的齒紋動態 -->
-        <canvas id="crownCanvas"></canvas>
+        <canvas id="crownCanvas" class="rig"></canvas>
+
+        <!-- 天氣（第 13 段）：陰天、起霧的霧氣，下雨、下雪 -->
+        <div id="haze"></div>
+        <canvas id="weatherCanvas"></canvas>
 
         <!-- 夜光模式：把整個畫面壓暗 -->
         <div id="nightShade"></div>
 
+        <!-- 晚上的月光（依月相）與雷雨的閃電：在暗幕上面，晚上才看得到 -->
+        <div id="moonGlow"></div>
+        <canvas id="moonCanvas"></canvas>
+        <div id="flash"></div>
+
         <!-- 蓋在最上層的錶盤（同樣的變形與裁切）：夜光、倒數計時的弧線 -->
-        <svg viewBox="0 0 1920 1056" class="dial-top">
+        <svg viewBox="0 0 1920 1056" class="dial-top rig">
             <defs>
                 <!-- 螢光：模糊兩層疊在原圖形下面，做出發光的光暈 -->
                 <filter id="lumeGlow" x="-20%" y="-20%" width="140%" height="140%">
@@ -414,6 +588,9 @@
                     </g>
 
                     <!-- 倒數計時：從分針到「時間到」的位置畫一段橘色弧線，分針走到三角形就是時間到 -->
+                    <!-- 鬧鐘：時針走到這個小三角形時響 -->
+                    <polygon id="alarmMark" points="0,-88 -3.5,-97 3.5,-97" fill="#8fd8ff" opacity="0" />
+
                     <g id="timerMark" opacity="0">
                         <path id="timerArc" fill="none" stroke="#ff8a3d" stroke-width="5" stroke-linecap="round" />
                         <polygon id="timerEnd" points="0,-88 -4,-98 4,-98" fill="#ff8a3d" />
@@ -422,6 +599,9 @@
             </g>
         </svg>
     </div>
+
+    <!-- 暗角與深度：四周和水底壓暗一點，視線集中在手錶上，下方文字也比較清楚 -->
+    <div id="atmosphere"></div>
 
     <div class="info">
         <div class="digital" id="digital">00:00:00</div>
@@ -432,21 +612,33 @@
                 <button>調時間</button>
                 <button>世界時間</button>
                 <button>倒數計時</button>
+                <button>碼錶</button>
+                <button>鬧鐘</button>
                 <button>夜光</button>
             </div>
             <div class="crown-status">
                 <span id="crownStatus"></span>
+                <button id="crownAction" class="reset primary" hidden></button>
+                <button id="crownLap" class="reset" hidden>分段</button>
                 <button id="crownReset" class="reset" hidden>重設</button>
             </div>
             <div class="crown-hint">
                 <span>轉動錶冠：滾動滑鼠滾輪，或按住右上角的錶冠上下拖曳</span>
                 <span>點一下錶冠：換模式</span>
-                <span>F：全螢幕</span>
+                <span>點水面：起漣漪</span>
+                <span>F：全螢幕　M：海浪聲</span>
+                <span class="credit-inline">天氣資料：Open-Meteo.com（CC BY 4.0）</span>
             </div>
         </div>
     </div>
 
     <button class="fullscreen" id="fullscreenBtn">全螢幕</button>
+    <div class="toggles" id="toggles">
+        <button data-key="chime" title="每到整點輕響一聲，手錶旁冒一串氣泡">🔔 整點報時</button>
+        <button data-key="waves" title="依浪高合成的海浪聲（快捷鍵 M）">🌊 海浪聲</button>
+        <button data-key="tick" title="調時間模式時，秒針走一格響一聲">🕰️ 滴答聲</button>
+        <button data-key="wake" title="開著的時候，電腦或手機的螢幕不會自己變暗、關掉">💡 螢幕常亮</button>
+    </div>
     <a class="credit" href="https://open-meteo.com/" target="_blank" rel="noopener">天氣資料：Open-Meteo.com（CC BY 4.0）</a>
 
     <script>
@@ -454,10 +646,29 @@
         const IMG_W = 1920, IMG_H = 1056;
 
         // ===== 1. 舞台縮放：讓背景圖填滿視窗（等同 background-size: cover） =====
+        // 橫的畫面：照片填滿整個視窗（多放大一點點，視差移動時邊緣才不會露出來）
+        // 直的手機：照片寬度只放得下手錶那一段，手錶放在畫面上方，下方留給文字
         const stage = document.getElementById("stage");
+        const view = { scale: 1, ox: 0, oy: 0 };          // 舞台的縮放、位移（螢幕像素）
+        const pan = { x: 0, y: 0, tx: 0, ty: 0 };         // 視差：目前值與目標值（-1～1）
+        const PAN = 12;                                    // 視差最大移動量（圖片像素）
         function fitStage() {
-            const scale = Math.max(innerWidth / IMG_W, innerHeight / IMG_H);
-            stage.style.setProperty("--scale", scale);
+            const portrait = innerHeight > innerWidth * 1.15;
+            document.body.classList.toggle("portrait", portrait);
+            if (portrait) {
+                const focus = { x: 990, y: 560 };          // 手錶的中心
+                view.scale = Math.min(innerWidth / 780, innerHeight / 700);
+                view.ox = -(focus.x - IMG_W / 2) * view.scale;
+                view.oy = innerHeight * 0.34 - innerHeight / 2 - (focus.y - IMG_H / 2) * view.scale;
+            } else {
+                view.scale = Math.max(innerWidth / (IMG_W - 2 * PAN), innerHeight / (IMG_H - 2 * PAN));
+                view.ox = view.oy = 0;
+            }
+            applyView();
+        }
+        function applyView() {
+            const x = view.ox - pan.x * PAN * view.scale, y = view.oy - pan.y * PAN * view.scale;
+            stage.style.transform = `translate(calc(-50% + ${x.toFixed(2)}px), calc(-50% + ${y.toFixed(2)}px)) scale(${view.scale})`;
         }
         fitStage();
         addEventListener("resize", fitStage);
@@ -564,7 +775,9 @@
             // 角度：秒針每秒 6 度；分針每分 6 度並隨秒數移動；時針每小時 30 度並隨分鐘移動
             const minuteAngle = m * 6 + s * 0.1;
             const hourAngle = (h % 12) * 30 + m * 0.5;
-            secondHand.setAttribute("transform", `rotate(${s * 6})`);
+            // 碼錶模式：小秒針改走碼錶的秒數（像計時碼錶一樣），歸零時回到原本的秒
+            const chrono = mode === M.WATCH && swTime(now) > 0;
+            secondHand.setAttribute("transform", `rotate(${chrono ? (swTime(now) / 1000 % 60) * 6 : s * 6})`);
             minuteHand.setAttribute("transform", `rotate(${minuteAngle})`);
             hourHand.setAttribute("transform", `rotate(${hourAngle})`);
             lumeMinute.setAttribute("transform", `rotate(${minuteAngle})`); // 夜光層的指針一起轉
@@ -576,6 +789,11 @@
 
             updateSky(now + timeOffset, city, h * 60 + m + s / 60); // 天氣、自動夜光、浪高（第 11 段）
             updateTimer(now, minuteAngle);
+            // 鬧鐘的小三角形：時針走到那裡就響（只在本地時間、沒調過時間時畫，才對得上）
+            const showAlarm = alarm.on && cityIndex === 0 && Math.abs(timeOffset) < 60000;
+            alarmMark.setAttribute("opacity", showAlarm ? 0.95 : 0);
+            if (showAlarm) alarmMark.setAttribute("transform", `rotate(${(alarm.min % 720) / 2})`);
+            checkBells(now); // 整點報時、鬧鐘（第 14 段）
             renderStatus(now);
         }
         // 第一次執行和定時更新放在程式最後面：要等第 10 段的錶冠設定都準備好
@@ -617,11 +835,26 @@
         // waveAmp 在動畫迴圈裡慢慢追上去，換城市時水面才不會突然跳一下
         let waveAmp = 1, waveAmpTarget = 1;
 
-        // 垂直晃動：三個不同波長、速度的正弦波疊加，形成左右傳遞的波浪
+        // 垂直晃動：一道很長很慢的湧浪，加上三個不同波長、速度的正弦波，形成左右傳遞的波浪
         function waveDY(x, t) {
-            return waveAmp * (2.8 * Math.sin(2 * Math.PI * (x / 320 - t / 3.2))
+            return waveAmp * (1.4 * Math.sin(2 * Math.PI * (x / 900 - t / 6.5))
+                            + 2.8 * Math.sin(2 * Math.PI * (x / 320 - t / 3.2))
                             + 1.6 * Math.sin(2 * Math.PI * (x / 150 + t / 2.1))
-                            + 0.8 * Math.sin(2 * Math.PI * (x / 60 - t / 1.3)));
+                            + 0.8 * Math.sin(2 * Math.PI * (x / 60 - t / 1.3)))
+                 + tapDY(x, t);
+        }
+
+        // 點水面：從點的地方往左右傳出去的一圈圈水波，越遠、越久越小（第 7-3 段）
+        const taps = [];
+        function tapDY(x, t) {
+            let y = 0;
+            for (const p of taps) {
+                const age = t - p.t0, d = Math.abs(x - p.x), front = age * 300; // 波前每秒走 300px
+                if (age < 0 || d > front + 40) continue;
+                const edge = Math.min(1, (front + 40 - d) / 80);                // 波前柔和地出現
+                y += 6 * Math.exp(-age * 1.2 - d / 450) * edge * Math.sin((d - front) / 30);
+            }
+            return y;
         }
 
         // 水平晃動：讓水面的反光左右輕輕蕩漾
@@ -825,7 +1058,8 @@
                 const x = b.x + (Math.sin(b.age * 2.5 + b.phase) - Math.sin(b.phase)) * b.wobble;
                 const surface = lineY(BOTTOM, x) - 6 + waveDY(x, t);
                 if (b.y < surface) {
-                    // 浮到水面破掉 → 從畫面底部、原本那一帶重新冒上來
+                    // 浮到水面破掉（留下漣漪）→ 從畫面底部、原本那一帶重新冒上來
+                    if (b.r > 2) addRipple(x, b.r);
                     b.x = b.homeX + (Math.random() - 0.5) * 60;
                     b.y = IMG_H + b.half + Math.random() * 150;
                     b.age = 0;
@@ -841,8 +1075,11 @@
         const BUBBLE_TOP = 440; // 氣泡畫布從這個高度開始（水面以下）
         placeCanvas(bubbleCanvas, 0, BUBBLE_TOP, IMG_W, IMG_H - BUBBLE_TOP);
         const bubbleCtx = bubbleCanvas.getContext("2d");
-        const bubbles = [];
+        const bubbles = [];          // 依深度 z 由近到遠排好（從後面往前畫 = 先畫遠的）
+        const ripples = [];          // 氣泡浮到水面破掉時的漣漪（第 8-2 段畫）
         const bubbleSprite = makeBubbleSprite();
+        const softBubbleSprite = blurSprite(bubbleSprite, 3);   // 稍微失焦
+        const bokehSprite = makeBokehSprite();                  // 離鏡頭很近、完全失焦的大光斑
 
         // 先畫好一顆氣泡的樣子，之後縮放重複使用：邊緣亮、中間透明、左上有反光
         function makeBubbleSprite() {
@@ -868,37 +1105,82 @@
             return c;
         }
 
+        // 把小圖模糊一份（四周留邊，模糊才不會被切掉）
+        function blurSprite(src, blur) {
+            const pad = blur * 2, c = makeCanvas(src.width + pad * 2, src.height + pad * 2), g = c.getContext("2d");
+            g.filter = `blur(${blur}px)`;
+            g.drawImage(src, pad, pad);
+            c.pad = pad / src.width;                  // 邊留了多少（以原圖寬為 1），畫的時候要放大補回來
+            return c;
+        }
+
+        // 散景光斑：很淡的圓面，邊緣稍亮，整個是糊的
+        function makeBokehSprite() {
+            const s = 64, c = makeCanvas(s, s), g = c.getContext("2d"), r = s / 2 - 6;
+            const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, r);
+            grad.addColorStop(0, "rgba(170, 210, 250, 0.10)");
+            grad.addColorStop(0.75, "rgba(180, 220, 255, 0.16)");
+            grad.addColorStop(0.95, "rgba(215, 238, 255, 0.38)");
+            grad.addColorStop(1, "rgba(215, 238, 255, 0)");
+            g.filter = "blur(2.5px)";
+            g.fillStyle = grad;
+            g.beginPath();
+            g.arc(s / 2, s / 2, r, 0, Math.PI * 2);
+            g.fill();
+            c.pad = 6 / (s - 12);
+            return c;
+        }
+
+        // 氣泡的深度：0 = 最遠、0.5 = 跟手錶一樣遠（相機對焦在這裡）、1 = 貼近鏡頭
+        // 大部分在中間；遠的小又暗、近的又大又糊，畫面就分出前、中、後景
+        function pickDepth() {
+            const u = Math.random();
+            if (u < 0.28) return Math.random() * 0.3;           // 遠景
+            if (u < 0.93) return 0.35 + Math.random() * 0.3;    // 中景
+            return 0.78 + Math.random() * 0.22;                 // 近景（少量）
+        }
+
         // 產生一顆氣泡：從底部冒上來，或從手錶旁邊冒出
-        // opts 可指定大小 r、一開始被噴出去的速度 vx/vy、淡入秒數 fadeIn（點擊冒泡用）
+        // opts 可指定大小 r、深度 z、一開始被噴出去的速度 vx/vy、淡入秒數 fadeIn（點擊冒泡用）
         function spawnBubble(x, y, delay = 0, opts = {}) {
-            const r = opts.r ?? 1.2 + Math.random() ** 2 * 6.5; // 小氣泡多、大氣泡少
-            bubbles.push({
-                x, y, r,
-                speed: 30 + r * 14,                   // 越大顆浮得越快
-                wobble: 1.5 + r * 0.8,                // 左右搖擺幅度
+            const z = opts.z ?? (opts.r ? 0.5 : pickDepth()); // 點出來的氣泡就在點的那個深度（中景）
+            const size = opts.r ?? 1.2 + Math.random() ** 2 * 6.5; // 小氣泡多、大氣泡少
+            const scale = opts.r ? 1 : 0.45 + z * 1.1;               // 遠的畫小、近的畫大
+            const r = size * scale;
+            const b = {
+                x, y, r, z,
+                speed: (30 + size * 14) * (0.55 + z * 0.9), // 越大顆浮得越快；越近，在畫面上看起來動得越快
+                wobble: (1.5 + size * 0.8) * scale,         // 左右搖擺幅度
                 phase: Math.random() * Math.PI * 2,
                 age: -delay,
                 vx: opts.vx ?? 0,
                 vy: opts.vy ?? 0,
-                fadeIn: opts.fadeIn ?? 0.4
-            });
+                fadeIn: opts.fadeIn ?? 0.4,
+                // 對焦在中景：越遠越暗（被水吸收），近景用散景光斑
+                alpha: z < 0.33 ? 0.35 + z * 1.5 : z > 0.75 ? 0.85 : 1,
+                sprite: z > 0.75 ? bokehSprite : z < 0.2 ? softBubbleSprite : bubbleSprite
+            };
+            let i = 0;                                // 依深度插進去，保持由近到遠的順序
+            while (i < bubbles.length && bubbles[i].z > z) i++;
+            bubbles.splice(i, 0, b);
         }
 
         let spawnTimer = 0;
         function updateBubbles(t, dt) {
-            // 每秒約產生 4 顆（照片原本的氣泡也會循環），偶爾從手錶冒出一串
+            // 每秒約產生 5 顆（照片原本的氣泡也會循環），偶爾從手錶冒出一串
             spawnTimer += dt;
-            while (spawnTimer > 0.25) {
-                spawnTimer -= 0.25;
-                if (bubbles.length > 160) break;
+            while (spawnTimer > 0.2) {
+                spawnTimer -= 0.2;
+                if (bubbles.length > 200) break;
                 if (Math.random() < 0.55) {
                     spawnBubble(Math.random() * IMG_W, IMG_H + 10);
                 } else {
                     spawnBubble(640 + Math.random() * 720, 640 + Math.random() * 240);
                 }
-                if (Math.random() < 0.06) {           // 一串小氣泡
+                if (Math.random() < 0.06) {           // 一串小氣泡（同一個深度）
                     const x = 700 + Math.random() * 600, y = 650 + Math.random() * 200;
-                    for (let i = 0; i < 6; i++) spawnBubble(x, y, i * 0.12);
+                    const z = 0.4 + Math.random() * 0.2;
+                    for (let i = 0; i < 6; i++) spawnBubble(x, y, i * 0.12, { z });
                 }
             }
 
@@ -917,27 +1199,35 @@
                 b.y -= b.speed * dt;
                 const x = b.x + Math.sin(b.age * 3 + b.phase) * b.wobble;
 
-                // 碰到水面就消失
+                // 碰到水面就破掉消失，中景以上夠大的氣泡會在水面留下一圈漣漪
                 const surface = lineY(BOTTOM, x) - 6 + waveDY(x, t);
                 if (b.y < surface) {
+                    if (b.z > 0.3 && b.r > 2) addRipple(x, b.r);
                     bubbles.splice(i, 1);
                     continue;
                 }
                 const fadeIn = Math.min(1, b.age / b.fadeIn);
                 const fadeOut = Math.min(1, (b.y - surface) / 14);
-                bubbleCtx.globalAlpha = Math.min(fadeIn, fadeOut);
-                bubbleCtx.drawImage(bubbleSprite, x - b.r, b.y - b.r - BUBBLE_TOP, b.r * 2, b.r * 2);
+                bubbleCtx.globalAlpha = Math.min(fadeIn, fadeOut) * b.alpha;
+                const half = b.r * (1 + 2 * (b.sprite.pad ?? 0)); // 模糊過的小圖四周有留邊，要畫大一點
+                bubbleCtx.drawImage(b.sprite, x - half, b.y - half - BUBBLE_TOP, half * 2, half * 2);
             }
             bubbleCtx.globalAlpha = 1;
+        }
+
+        // 漣漪：x、在水面帶裡的深淺 f（0 = 遠處的上緣，1 = 近處的下緣；沒給就是氣泡破掉的位置）、
+        // 大小 r、壽命 life、亮度 a
+        function addRipple(x, r, opts = {}) {
+            if (ripples.length < 160) ripples.push({ x, r, age: 0, life: 1.1, a: 1, ...opts });
         }
 
         // ===== 7-2. 滑鼠點水面下 → 冒出一團氣泡 =====
         // 螢幕座標 → 圖片座標（舞台以畫面中心為基準縮放）
         function toImagePoint(e) {
-            const scale = Math.max(innerWidth / IMG_W, innerHeight / IMG_H);
+            const s = view.scale;
             return {
-                x: (e.clientX - innerWidth / 2) / scale + IMG_W / 2,
-                y: (e.clientY - innerHeight / 2) / scale + IMG_H / 2
+                x: (e.clientX - innerWidth / 2 - view.ox) / s + pan.x * PAN + IMG_W / 2,
+                y: (e.clientY - innerHeight / 2 - view.oy) / s + pan.y * PAN + IMG_H / 2
             };
         }
         // 水面那條波浪帶的下緣以下才算「水裡」（跟氣泡破掉的位置一致）
@@ -980,10 +1270,39 @@
             }
         }
 
+        // ===== 7-3. 點水面 → 漣漪往外擴散，手錶被水波推得晃一下 =====
+        // 水面那條波浪帶（上緣往上多算一點，比較好點）
+        const isOnSurface = p => p.x >= 0 && p.x <= IMG_W &&
+            p.y >= lineY(SURFACE, p.x) - 22 && p.y <= lineY(BOTTOM, p.x) + 6;
+
+        function tapWater(p) {
+            const t = performance.now() / 1000;            // 跟動畫迴圈用同一個時間
+            taps.push({ x: p.x, t0: t });
+            if (taps.length > 6) taps.shift();
+            // 水面上的漣漪：大的一圈先出來，後面跟著兩圈小的
+            const top = lineY(SURFACE, p.x), bottom = lineY(BOTTOM, p.x);
+            const f = Math.max(0, Math.min(1, (p.y - top) / (bottom - top)));
+            for (let i = 0; i < 3; i++) {
+                ripples.push({ x: p.x, f, r: 16 - i * 4, age: -i * 0.18, life: 1.8, a: 1.6 - i * 0.4 });
+            }
+            // 手錶：離得越近，被推得越用力；點在右邊就往右邊傾
+            const k = Math.max(0, 1 - Math.abs(p.x - PIVOT.x) / 800);
+            bob.vy += 55 * k;
+            bob.va += Math.sign(p.x - PIVOT.x || 1) * 9 * k;
+            // 水面下冒幾顆小氣泡
+            for (let i = 0; i < 6; i++) {
+                spawnBubble(p.x + (Math.random() - 0.5) * 20, bottom + 10 + Math.random() * 20, i * 0.04, {
+                    r: 1 + Math.random() * 2.5, vx: (Math.random() - 0.5) * 60, fadeIn: 0.05
+                });
+            }
+        }
+
         let dragging = false, lastTrail = null;
         addEventListener("pointerdown", e => {
             if (e.button !== 0 || e.target.closest?.("button, a")) return; // 點按鈕、連結時不冒泡
             const p = toImagePoint(e);
+            if (isOverCrown(p)) return;                  // 錶冠另外處理（第 10 段）
+            if (isOnSurface(p)) return tapWater(p);
             if (!isUnderwater(p)) return;
             dragging = true;
             lastTrail = p;
@@ -1013,6 +1332,7 @@
             baseX: 1239, baseY: 498                  // 水花的根部（貼著水面）
         };
         const SPLASH_AREA = { x: 1110, y: 290, w: 280, h: 260 }; // 水花畫布的位置
+        const SPLASH_ON = false; // 先關掉錶耳旁邊跳起來的水花（照片裡原本的水花一樣會被擦掉）；改成 true 就會再出現
         const GRAVITY = 900;                                     // 水滴的重力加速度（像素/秒²）
         const splashCanvas = document.getElementById("splashCanvas");
         const splashCtx = splashCanvas.getContext("2d");
@@ -1135,6 +1455,470 @@
             }
         }
 
+        // ===== 8-2. 水下的光影：焦散光紋、光束、水面反光與漣漪、漂浮微粒 =====
+        // 讓水裡分出層次：最遠是漂在水中的微粒；從水面斜斜射下來的光束；
+        // 錶殼和錶帶上有水面折射出來、不停游動的光紋（焦散）；水面上緣有一條閃爍的反光
+        const UNDER = { y: 440, h: IMG_H - 440 }; // 水下效果畫布的範圍（圖片座標）
+        const LIGHT_RES = 0.5;                      // 光紋本來就柔，用一半解析度畫再放大，比較省
+        const RAY_RES = 0.25;                       // 光束更糊，用四分之一
+
+        // 陽光的強度：夜光模式越暗，水下的光越弱；陰天、下雨也比較弱（sky 見第 13 段）
+        const daylight = () => (1 - 0.9 * (nightManual ?? nightAuto)) * sky.light;
+
+        // 現在水面上緣的位置（跟著波浪動）
+        const surfaceAt = (x, t) => lineY(SURFACE, x) + waveDY(x, t);
+
+        // 低解析度畫布：畫布像素 = 圖片像素 × res；畫的時候用 setTransform 換算，就能照樣用圖片座標
+        function placeLowRes(canvas, res) {
+            placeCanvas(canvas, 0, UNDER.y, IMG_W, UNDER.h);
+            canvas.width = Math.round(IMG_W * res);
+            canvas.height = Math.round(UNDER.h * res);
+        }
+        const useImageCoords = (g, res) => g.setTransform(res, 0, 0, res, 0, -UNDER.y * res);
+
+        // --- 「水面以下」的遮罩：水面往下 8px 開始，約 35px 內漸漸變不透明；越深越淡 ---
+        const maskCanvas = makeCanvas(IMG_W * LIGHT_RES, UNDER.h * LIGHT_RES);
+        const maskCtx = maskCanvas.getContext("2d");
+        function updateUnderMask(t) {
+            const g = maskCtx;
+            useImageCoords(g, LIGHT_RES);
+            g.clearRect(0, UNDER.y, IMG_W, UNDER.h);
+            g.globalCompositeOperation = "lighter";
+            g.fillStyle = "rgba(255, 255, 255, 0.2)";
+            for (let k = 0; k < 5; k++) {            // 五層往下錯開疊起來，邊緣就是柔和的漸層
+                g.beginPath();
+                g.moveTo(0, IMG_H);
+                for (let x = 0; x <= IMG_W; x += 16) g.lineTo(x, surfaceAt(x, t) + 8 + k * 7);
+                g.lineTo(IMG_W, IMG_H);
+                g.fill();
+            }
+            g.globalCompositeOperation = "destination-in";
+            const depth = g.createLinearGradient(0, 480, 0, IMG_H);
+            depth.addColorStop(0, "#fff");
+            depth.addColorStop(1, "rgba(255, 255, 255, 0.25)");
+            g.fillStyle = depth;
+            g.fillRect(0, UNDER.y, IMG_W, UNDER.h);
+            g.globalCompositeOperation = "source-over";
+        }
+
+        // --- 焦散光紋 ---
+        // 底圖：一張可以無縫拼接的網狀光紋（Voronoi 細胞的邊界 = 亮線）
+        function makeCausticTile(size = 256, cells = 6) {
+            const cs = size / cells, pts = [];
+            for (let gy = 0; gy < cells; gy++) {
+                for (let gx = 0; gx < cells; gx++) {
+                    pts.push([(gx + 0.15 + Math.random() * 0.7) * cs, (gy + 0.15 + Math.random() * 0.7) * cs]);
+                }
+            }
+            const c = makeCanvas(size, size), g = c.getContext("2d");
+            const img = g.createImageData(size, size);
+            for (let y = 0; y < size; y++) {
+                for (let x = 0; x < size; x++) {
+                    const cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+                    let f1 = 1e9, f2 = 1e9;              // 最近、第二近的點的距離
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            const gx = cx + dx, gy = cy + dy;
+                            const wx = (gx + cells) % cells, wy = (gy + cells) % cells;
+                            const p = pts[wy * cells + wx];
+                            // 超出邊界的格子借用另一邊的點，平移一整張圖的距離 → 四邊能無縫接起來
+                            const d = Math.hypot(p[0] + (gx - wx) * cs - x, p[1] + (gy - wy) * cs - y);
+                            if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+                        }
+                    }
+                    const v = Math.exp(-(f2 - f1) / (cs * 0.11)) * 255; // 越靠近兩格的交界越亮
+                    const i = (y * size + x) * 4;
+                    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+                    img.data[i + 3] = 255;
+                }
+            }
+            g.putImageData(img, 0, 0);
+            return c;
+        }
+
+        const causticCanvas = document.getElementById("causticCanvas");
+        placeLowRes(causticCanvas, LIGHT_RES);
+        const causticCtx = causticCanvas.getContext("2d");
+        const causticPattern = causticCtx.createPattern(makeCausticTile(), "repeat");
+        const albedoCanvas = makeCanvas(causticCanvas.width, causticCanvas.height); // 光紋要乘上的「表面顏色」
+        const albedoCtx = albedoCanvas.getContext("2d");
+        let causticT = 0;
+
+        function drawCaustics(dt) {
+            causticT += dt * (0.6 + 0.4 * waveAmp);   // 浪越大，光紋游得越快
+            const g = causticCtx, k = causticT;
+            useImageCoords(g, LIGHT_RES);
+            // 兩層同樣的光紋往不同方向漂，取兩者較暗的（darken）：亮線會不停地分開、合併，像真的水底光紋
+            // （往橫向拉長、縱向壓扁，配合斜看的角度）
+            g.globalCompositeOperation = "source-over";
+            causticPattern.setTransform(new DOMMatrix().translate(k * 14, k * 6).scale(1.5, 0.75));
+            g.fillStyle = causticPattern;
+            g.fillRect(0, UNDER.y, IMG_W, UNDER.h);
+            g.globalCompositeOperation = "darken";
+            causticPattern.setTransform(new DOMMatrix().translate(-k * 11, k * 9).scale(1.7, 0.85).rotate(25));
+            g.fillStyle = causticPattern;
+            g.fillRect(0, UNDER.y, IMG_W, UNDER.h);
+            // 乘上照片本身的顏色兩次：金色錶殼上是明顯的金色光紋、藍色錶帶上淡淡的，
+            // 暗暗的海水（顏色值小，平方後更小）幾乎不亮，才不會像一張網蓋在水上
+            // （手錶會浮沉，所以顏色來源是「背景＋現在位置的手錶」）
+            useImageCoords(albedoCtx, LIGHT_RES);
+            albedoCtx.drawImage(bgCanvas, 0, UNDER.y, IMG_W, UNDER.h, 0, UNDER.y, IMG_W, UNDER.h);
+            albedoCtx.save();
+            applyBob(albedoCtx);
+            albedoCtx.drawImage(watchCanvas, WATCH_BOX.x, WATCH_BOX.y);
+            albedoCtx.restore();
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.globalCompositeOperation = "multiply";
+            g.drawImage(albedoCanvas, 0, 0);
+            g.drawImage(albedoCanvas, 0, 0);
+            // 只留水面以下
+            g.globalCompositeOperation = "destination-in";
+            g.globalAlpha = daylight();
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.drawImage(maskCanvas, 0, 0);
+            g.globalAlpha = 1;
+            // 錶面挖掉：照片裡原本的錶面（舊的指針位置）不能被照出來；錶面跟著手錶浮沉
+            useImageCoords(g, LIGHT_RES);
+            applyBob(g);
+            g.globalCompositeOperation = "destination-out";
+            g.beginPath();
+            g.ellipse(DIAL.cx, DIAL.cy, DIAL.rx * 1.02, DIAL.ry * 1.02, DIAL.tilt * Math.PI / 180, 0, Math.PI * 2);
+            g.fill();
+            g.globalCompositeOperation = "source-over";
+        }
+
+        // --- 光束：從水面斜斜照下來，慢慢左右飄、忽明忽暗 ---
+        const rayCanvas = document.getElementById("rayCanvas");
+        placeLowRes(rayCanvas, RAY_RES);
+        const rayCtx = rayCanvas.getContext("2d");
+        const RAYS = Array.from({ length: 8 }, (_, i) => ({
+            x: 60 + i * 250 + Math.random() * 120,
+            w: 40 + Math.random() * 110,
+            a: 0.35 + Math.random() * 0.25,
+            speed: 0.12 + Math.random() * 0.18,
+            phase: Math.random() * Math.PI * 2
+        }));
+
+        function drawRays(t) {
+            const g = rayCtx;
+            useImageCoords(g, RAY_RES);
+            g.globalCompositeOperation = "source-over";
+            g.clearRect(0, UNDER.y, IMG_W, UNDER.h);
+            for (const r of RAYS) {
+                const x = r.x + 50 * Math.sin(t * r.speed + r.phase);
+                const a = r.a * (0.5 + 0.5 * Math.sin(t * r.speed * 2.3 + r.phase * 3));
+                const grad = g.createLinearGradient(-r.w / 2, 0, r.w / 2, 0); // 中間亮、兩邊淡
+                grad.addColorStop(0, "rgba(150, 200, 255, 0)");
+                grad.addColorStop(0.5, `rgba(150, 200, 255, ${a})`);
+                grad.addColorStop(1, "rgba(150, 200, 255, 0)");
+                g.save();
+                g.translate(x, lineY(SURFACE, x));
+                g.rotate(-0.3);                       // 光從左上方照進來，往右下斜
+                g.fillStyle = grad;
+                g.fillRect(-r.w / 2, 0, r.w, 700);
+                g.restore();
+            }
+            // 越深越淡，而且只在水面以下
+            g.globalCompositeOperation = "destination-in";
+            const fade = g.createLinearGradient(0, 470, 0, IMG_H);
+            fade.addColorStop(0, `rgba(0, 0, 0, ${daylight()})`);
+            fade.addColorStop(0.85, "rgba(0, 0, 0, 0)");
+            g.fillStyle = fade;
+            g.fillRect(0, UNDER.y, IMG_W, UNDER.h);
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.drawImage(maskCanvas, 0, 0, rayCanvas.width, rayCanvas.height);
+            g.globalCompositeOperation = "source-over";
+        }
+
+        // --- 水面：上緣的反光線、波峰的閃光、氣泡破掉的漣漪 ---
+        const surfaceCanvas = document.getElementById("surfaceCanvas");
+        const SURF = { y: 420, h: 200 };
+        placeCanvas(surfaceCanvas, 0, SURF.y, IMG_W, SURF.h);
+        const surfaceCtx = surfaceCanvas.getContext("2d");
+        const glintSprite = makeGlintSprite();
+        const glints = [];
+
+        // 閃光：中間一個亮點，加上橫長、直短的星芒
+        function makeGlintSprite() {
+            const s = 32, c = makeCanvas(s, s), g = c.getContext("2d");
+            const glow = (sx, sy, alpha) => {
+                g.save();
+                g.translate(s / 2, s / 2);
+                g.scale(sx, sy);
+                const grad = g.createRadialGradient(0, 0, 0, 0, 0, s / 2);
+                grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+                grad.addColorStop(0.3, `rgba(215, 235, 255, ${alpha * 0.45})`);
+                grad.addColorStop(1, "rgba(170, 210, 255, 0)");
+                g.fillStyle = grad;
+                g.beginPath();
+                g.arc(0, 0, s / 2, 0, Math.PI * 2);
+                g.fill();
+                g.restore();
+            };
+            g.globalCompositeOperation = "lighter";
+            glow(0.45, 0.45, 1);    // 亮點
+            glow(1, 0.07, 0.9);     // 橫的星芒
+            glow(0.07, 0.55, 0.7);  // 直的星芒
+            return c;
+        }
+
+        function drawSurface(t, dt) {
+            const g = surfaceCtx, light = daylight();
+            g.setTransform(1, 0, 0, 1, 0, -SURF.y);
+            g.clearRect(0, SURF.y, IMG_W, SURF.h);
+            g.globalCompositeOperation = "lighter";
+
+            // 1) 水面上緣的反光線：亮的地方沿著水面一段一段地流動
+            const shine = g.createLinearGradient(0, 0, IMG_W, 0);
+            for (let i = 0; i <= 32; i++) {
+                const x = i / 32 * IMG_W;
+                const n = 0.6 * Math.sin(x / 110 - t * 0.9) + 0.4 * Math.sin(x / 43 + t * 1.6);
+                shine.addColorStop(i / 32, `rgba(215, 236, 255, ${(0.04 + 0.5 * Math.max(0, n) ** 2) * light})`);
+            }
+            g.beginPath();
+            for (let x = 0; x <= IMG_W; x += 8) g.lineTo(x, surfaceAt(x, t) - 0.5);
+            g.strokeStyle = shine;
+            g.lineWidth = 5;
+            g.globalAlpha = 0.25;
+            g.stroke();                               // 外圈的柔光
+            g.lineWidth = 1.4;
+            g.globalAlpha = 1;
+            g.stroke();                               // 中間的亮線
+
+            // 2) 波峰上一閃一閃的亮點
+            if (Math.random() < dt * 7 * light) {
+                glints.push({ x: Math.random() * IMG_W, age: 0, life: 0.35 + Math.random() * 0.5, size: 8 + Math.random() * 14 });
+            }
+            for (let i = glints.length - 1; i >= 0; i--) {
+                const s = glints[i];
+                s.age += dt;
+                if (s.age > s.life) {
+                    glints.splice(i, 1);
+                    continue;
+                }
+                const k = Math.sin(Math.PI * s.age / s.life); // 亮起來再暗下去
+                const size = s.size * (0.5 + 0.5 * k);
+                g.globalAlpha = k * light;
+                g.drawImage(glintSprite, s.x - size / 2, surfaceAt(s.x, t) - size / 2, size, size);
+            }
+
+            // 3) 漣漪（氣泡破掉、點水面、雨滴）：在水面上往外擴散的扁橢圓，兩圈，第二圈晚一點出現
+            //    晚上也看得到一點（水面反射天空的微光）
+            g.lineWidth = 1.2;
+            g.strokeStyle = "rgb(210, 235, 255)";
+            const rippleLight = 0.35 + 0.65 * light;
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                const p = ripples[i];
+                p.age += dt;
+                const k = p.age / p.life;
+                if (k >= 1) {
+                    ripples.splice(i, 1);
+                    continue;
+                }
+                if (k <= 0) continue;                 // 還沒輪到它出現
+                const top = lineY(SURFACE, p.x), bottom = lineY(BOTTOM, p.x);
+                const y = (p.f === undefined ? bottom - 6 : top + p.f * (bottom - top)) + waveDY(p.x, t);
+                const flat = p.f === undefined ? 0.22 : 0.12 + 0.16 * p.f; // 遠的地方看起來更扁
+                for (const [delay, a] of [[0, 0.35], [0.25, 0.18]]) {
+                    const kk = k - delay;
+                    if (kk <= 0) continue;
+                    const rx = 2 + kk * (10 + p.r * 4);
+                    g.globalAlpha = Math.min(1, a * p.a * rippleLight) * (1 - kk) ** 2;
+                    g.beginPath();
+                    g.ellipse(p.x, y, rx, rx * flat, 0, 0, Math.PI * 2);
+                    g.stroke();
+                }
+            }
+            g.globalAlpha = 1;
+            g.globalCompositeOperation = "source-over";
+        }
+
+        // --- 漂浮微粒：水裡的小顆粒，跟著水流慢慢往右漂；近的大、亮、漂得快，遠的小、暗、慢 ---
+        const moteCanvas = document.getElementById("moteCanvas");
+        placeCanvas(moteCanvas, 0, UNDER.y, IMG_W, UNDER.h);
+        const moteCtx = moteCanvas.getContext("2d");
+        const moteSprite = (() => {
+            const s = 16, c = makeCanvas(s, s), g = c.getContext("2d");
+            const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+            grad.addColorStop(0, "rgba(225, 240, 255, 1)");
+            grad.addColorStop(0.4, "rgba(190, 220, 255, 0.45)");
+            grad.addColorStop(1, "rgba(160, 200, 255, 0)");
+            g.fillStyle = grad;
+            g.fillRect(0, 0, s, s);
+            return c;
+        })();
+        const MOTE_TOP = 470;
+        function newMote(x = Math.random() * IMG_W) {
+            const z = Math.random();
+            return {
+                x, y: MOTE_TOP + Math.random() * (IMG_H - MOTE_TOP), z,
+                r: 0.6 + z * z * 3,
+                a: 0.1 + z * 0.3,
+                vx: 2 + z * 10,
+                vy: -3 + Math.random() * 6,
+                phase: Math.random() * Math.PI * 2
+            };
+        }
+        const motes = Array.from({ length: 120 }, () => newMote());
+
+        function updateMotes(t, dt) {
+            const g = moteCtx, light = 0.35 + 0.65 * daylight(); // 晚上還看得到一點
+            g.clearRect(0, 0, moteCanvas.width, moteCanvas.height);
+            for (const m of motes) {
+                m.x += m.vx * dt * (0.6 + 0.4 * waveAmp);
+                m.y += (m.vy + 4 * Math.sin(t * 0.6 + m.phase)) * dt;
+                if (m.x > IMG_W + 10) Object.assign(m, newMote(-10)); // 漂出右邊 → 從左邊換一顆新的
+                if (m.y > IMG_H + 5) m.y = MOTE_TOP;
+                else if (m.y < MOTE_TOP) m.y = IMG_H;
+                const fade = Math.min(1, Math.max(0, (m.y - lineY(BOTTOM, m.x)) / 40)); // 靠近水面淡掉
+                const twinkle = 0.65 + 0.35 * Math.sin(t * 1.7 + m.phase * 5);
+                g.globalAlpha = m.a * twinkle * fade * light;
+                const s = m.r * 2;
+                g.drawImage(moteSprite, m.x - s, m.y - s - UNDER.y, s * 2, s * 2);
+            }
+            g.globalAlpha = 1;
+        }
+
+        // ===== 8-3. 手錶跟著水波載浮載沉 =====
+        // 手錶原本是照片的一部分，要讓它動，得先把它「剪」出來：
+        //   1. 照著輪廓把手錶切成一張小圖（watchCanvas）
+        //   2. 照片裡原本手錶的位置，用周圍的海水顏色補平
+        //   3. 每一幀依手錶底下的水面高度，讓手錶連同錶盤、錶冠、水花、夜光一起上下浮沉、左右搖擺
+        // 水面那條帶子（waveCanvas）蓋在手錶上面、不跟著動，所以水線一直留在水面，
+        // 看起來就是手錶在水裡一下浮起來、一下沉下去
+        //
+        // 手錶的輪廓（圖片座標 x, y 交錯排列）：先用肉眼圈出大概範圍，在範圍裡估計「沒有手錶時的背景」，
+        // 跟照片差很多的像素就是手錶，再把結果描成多邊形
+        const WATCH_OUTLINE = [
+            1060,224, 1072,224, 1095,228, 1097,230, 1113,235, 1125,241, 1132,248, 1139,252, 1154,269, 1156,274, 1163,283, 1170,304, 1175,306, 1174,318, 1176,320, 1181,320,
+            1181,323, 1177,324, 1178,339, 1183,340, 1183,343, 1185,345, 1179,348, 1178,368, 1181,369, 1181,373, 1179,374, 1179,379, 1174,380, 1174,383, 1172,384, 1172,391,
+            1183,407, 1186,408, 1186,412, 1192,422, 1192,431, 1199,432, 1200,438, 1209,438, 1215,441, 1216,448, 1222,448, 1224,444, 1234,449, 1243,458, 1243,461, 1247,462,
+            1248,468, 1259,469, 1274,493, 1274,501, 1267,545, 1210,559, 1183,580, 1177,581, 1176,590, 1216,598, 1220,600, 1226,600, 1227,602, 1237,602, 1289,612, 1290,614,
+            1297,614, 1297,622, 1300,624, 1301,627, 1303,627, 1303,631, 1310,637, 1310,639, 1320,649, 1323,655, 1333,666, 1333,668, 1337,671, 1337,675, 1342,678, 1342,680,
+            1347,685, 1350,693, 1355,696, 1355,703, 1360,710, 1370,718, 1379,735, 1379,741, 1383,749, 1383,764, 1366,778, 1356,780, 1350,786, 1340,792, 1340,799, 1334,807,
+            1335,815, 1328,815, 1327,819, 1323,820, 1323,823, 1316,824, 1315,827, 1311,829, 1311,835, 1307,838, 1303,838, 1300,841, 1300,847, 1302,849, 1292,849, 1282,862,
+            1275,863, 1268,869, 1267,872, 1261,878, 1260,887, 1257,894, 1251,903, 1243,909, 1231,909, 1203,899, 1153,871, 1143,863, 1135,859, 1134,857, 1130,855, 1121,856,
+            1116,853, 1107,851, 1098,839, 1096,831, 1088,825, 1084,824, 1071,813, 1068,813, 1058,804, 1050,803, 1048,805, 1048,800, 1046,799, 1045,795, 1040,795, 1039,791,
+            1034,791, 1034,788, 1030,784, 1024,782, 1021,778, 1010,772, 1005,767, 998,767, 995,770, 995,774, 983,783, 969,783, 938,778, 927,778, 923,780, 917,779,
+            915,777, 915,772, 913,771, 913,765, 911,762, 909,762, 908,758, 897,746, 889,744, 879,735, 877,730, 877,722, 862,702, 849,699, 844,695, 842,691,
+            843,676, 834,664, 830,656, 830,646, 827,643, 818,637, 811,637, 810,634, 807,632, 800,631, 793,626, 789,621, 783,621, 777,626, 772,627, 768,623,
+            758,623, 750,616, 744,615, 739,602, 739,598, 736,595, 735,590, 700,520, 660,470, 625,431, 622,422, 618,406, 619,401, 622,400, 622,395, 631,393,
+            633,384, 636,384, 648,372, 648,364, 650,361, 660,360, 663,356, 668,354, 670,350, 675,348, 676,345, 679,344, 686,337, 687,333, 689,333, 692,330,
+            693,325, 695,325, 701,318, 701,315, 704,313, 707,305, 709,305, 713,301, 724,298, 728,295, 727,286, 731,274, 735,268, 735,265, 742,256, 746,254,
+            756,251, 817,254, 825,248, 834,251, 841,251, 858,235, 864,232, 879,233, 890,238, 903,238, 904,242, 911,242, 912,237, 914,239, 921,239, 922,236,
+            938,236, 940,238, 952,239, 957,241, 964,240, 965,242, 973,242, 975,232, 985,227, 992,227, 999,235, 1007,235, 1017,230, 1021,230, 1022,228
+        ];
+        const WATCH_BOX = { x: 600, y: 205, w: 800, h: 725 };   // 手錶小圖的範圍（比輪廓大一圈）
+        const PIVOT = { x: 945, y: 520 };                        // 浮沉、搖擺的支點：錶面中心下方、靠近水線
+        const watchCanvas = document.getElementById("watchCanvas");
+        const bob = { y: 0, vy: 0, a: 0, va: 0 };                // 目前的上下位移（px）、傾斜角度（度）與速度
+        let rigItems = [];
+
+        function watchPath(g) {
+            g.beginPath();
+            for (let i = 0; i < WATCH_OUTLINE.length; i += 2) g.lineTo(WATCH_OUTLINE[i] + 0.5, WATCH_OUTLINE[i + 1] + 0.5);
+            g.closePath();
+        }
+
+        // 背景圖準備好之後呼叫一次（這時 bgCanvas 還是有手錶的照片）
+        function separateWatch() {
+            const { x, y, w, h } = WATCH_BOX;
+            placeCanvas(watchCanvas, x, y, w, h);
+            const g = watchCanvas.getContext("2d");
+            g.drawImage(bgCanvas, x, y, w, h, 0, 0, w, h);
+            // 輪廓遮罩：往外多 0.75px，邊緣稍微柔化，切口才不會有鋸齒
+            const mask = makeCanvas(w, h), mg = mask.getContext("2d");
+            mg.translate(-x, -y);
+            mg.filter = "blur(0.7px)";
+            mg.fillStyle = mg.strokeStyle = "#fff";
+            mg.lineWidth = 1.5;
+            watchPath(mg);
+            mg.fill();
+            mg.stroke();
+            g.globalCompositeOperation = "destination-in";
+            g.drawImage(mask, 0, 0);
+            g.globalCompositeOperation = "source-over";
+
+            fillBehindWatch();
+
+            // 跟著手錶動的圖層：每一層都以同一個支點旋轉（支點換算成各自左上角的相對位置）
+            rigItems = [...document.querySelectorAll(".rig")].map(el => {
+                const ox = PIVOT.x - (parseFloat(el.style.left) || 0);
+                const oy = PIVOT.y - (parseFloat(el.style.top) || 0);
+                el.style.transformOrigin = `${ox}px ${oy}px`;
+                return el;
+            });
+        }
+
+        // 把照片裡的手錶擦掉：在 1/8 大小的圖上把手錶挖空，反覆「模糊後墊在底下」，
+        // 模糊時透明的地方不算進平均，所以周圍海水的顏色會一圈一圈往洞裡推，最後補滿；再放大貼回去
+        function fillBehindWatch() {
+            const S = 8, lw = IMG_W / S, lh = IMG_H / S;
+            const low = makeCanvas(lw, lh), lg = low.getContext("2d");
+            lg.imageSmoothingQuality = "high";
+            lg.drawImage(bgCanvas, 0, 0, lw, lh);
+            lg.save();
+            lg.scale(1 / S, 1 / S);
+            lg.globalCompositeOperation = "destination-out";
+            lg.lineWidth = 6 * S;                     // 多挖一圈，連邊緣混到手錶顏色的像素也不要
+            watchPath(lg);
+            lg.fill();
+            lg.stroke();
+            lg.restore();
+            const tmp = makeCanvas(lw, lh), tg = tmp.getContext("2d");
+            tg.filter = "blur(3px)";
+            lg.globalCompositeOperation = "destination-over";
+            for (let i = 0; i < 80; i++) {
+                tg.clearRect(0, 0, lw, lh);
+                tg.drawImage(low, 0, 0);
+                lg.drawImage(tmp, 0, 0);
+            }
+            // 放大後只貼在手錶的位置（往外多 5px、邊緣柔化）
+            const fill = makeCanvas(IMG_W, IMG_H), fg = fill.getContext("2d");
+            fg.imageSmoothingQuality = "high";
+            fg.drawImage(low, 0, 0, IMG_W, IMG_H);
+            const mask = makeCanvas(IMG_W, IMG_H), mg = mask.getContext("2d");
+            mg.filter = "blur(2px)";
+            mg.fillStyle = mg.strokeStyle = "#fff";
+            mg.lineWidth = 10;
+            watchPath(mg);
+            mg.fill();
+            mg.stroke();
+            fg.globalCompositeOperation = "destination-in";
+            fg.drawImage(mask, 0, 0);
+            bgCanvas.getContext("2d").drawImage(fill, 0, 0);
+        }
+
+        // 每一幀：看手錶左、中、右底下的水面高度，平均起來是浮沉，左右的高低差是傾斜；
+        // 用「彈簧＋阻尼」去追：手錶有重量，跟著水走但慢半拍，太細碎的小波浪也搖不動它
+        function updateBob(t, dt) {
+            const left = waveDY(760, t), mid = waveDY(945, t), right = waveDY(1130, t);
+            const targetY = 1.2 * (left + 2 * mid + right) / 4 + 2.2 * Math.sin(t * 0.55); // 再加一點慢慢的起伏
+            const targetA = Math.atan2(right - left, 370) * 180 / Math.PI * 0.9;
+            bob.vy += ((targetY - bob.y) * 18 - bob.vy * 5) * dt;
+            bob.y += bob.vy * dt;
+            bob.va += ((targetA - bob.a) * 14 - bob.va * 4.5) * dt;
+            bob.a += bob.va * dt;
+            const transform = `translate(0px, ${bob.y.toFixed(2)}px) rotate(${bob.a.toFixed(3)}deg)`;
+            for (const el of rigItems) el.style.transform = transform;
+        }
+
+        // 在畫布上套用跟手錶一樣的位移、旋轉（畫光紋、判斷錶冠位置時用）
+        function applyBob(g) {
+            g.translate(PIVOT.x, PIVOT.y + bob.y);
+            g.rotate(bob.a * Math.PI / 180);
+            g.translate(-PIVOT.x, -PIVOT.y);
+        }
+
+        // 畫面上的一點 → 換算成「手錶沒動時」的圖片座標（判斷有沒有點到錶冠用）
+        function toWatchPoint(p) {
+            const a = -bob.a * Math.PI / 180, dx = p.x - PIVOT.x, dy = p.y - PIVOT.y - bob.y;
+            return {
+                x: PIVOT.x + dx * Math.cos(a) - dy * Math.sin(a),
+                y: PIVOT.y + dx * Math.sin(a) + dy * Math.cos(a)
+            };
+        }
+
         // ===== 9. 動畫迴圈 =====
         let lastTime = performance.now();
         function animate(now) {
@@ -1142,34 +1926,52 @@
             const dt = Math.min(0.1, (now - lastTime) / 1000); // 切換分頁回來時不要一次跳太多
             lastTime = now;
             waveAmp += (waveAmpTarget - waveAmp) * Math.min(1, dt * 0.8); // 約 2～3 秒換到新的浪高
+            while (taps.length && t - taps[0].t0 > 5) taps.shift();      // 點水面的水波 5 秒後就平了
+            updateParallax(dt);
+            updateBob(t, dt);
             drawWater(t);
+            updateUnderMask(t);
+            drawCaustics(dt);
+            drawRays(t);
+            drawSurface(t, dt);
+            updateMotes(t, dt);
             updatePhotoBubbles(t, dt);
             updateBubbles(t, dt);
-            updateSplash(t, dt);
+            if (SPLASH_ON) updateSplash(t, dt);
             drawCrown(dt);
+            drawWeather(t, dt);    // 下雨、下雪、閃電（第 13 段）
+            drawMoon(t);           // 月光倒影
+            updateSounds(t);       // 海浪聲、滴答聲（第 14 段）
+            if (sw.running && mode === M.WATCH) renderStatus(Date.now()); // 碼錶的十分之一秒
             requestAnimationFrame(animate);
         }
 
         // 等背景圖載入完成：擦掉原本的氣泡與水花 → 做成會動的 → 切出水面 → 開始動畫
-        bgImg.decode().then(() => {
+        // （decode() 偶爾會失敗，例如圖片網址在載入途中被換掉；這時改等 load 事件，動畫一樣能開始）
+        bgImg.decode().catch(() => bgImg.complete && bgImg.naturalWidth ? null
+            : new Promise(resolve => bgImg.addEventListener("load", resolve, { once: true }))).then(() => {
             removePhotoBubbles();
             makePhotoBubbles();
             makeSplash();
             waveSrc = cutWater(BAND.x, BAND.y, BAND.w, BAND.h, -10, 12, 5);
             dialWaveSrc = cutWater(DIAL_BAND.x, DIAL_BAND.y, DIAL_BAND.w, DIAL_BAND.h, 0, 0, 2.5);
+            separateWatch(); // 水面切好之後，才把手錶從背景剪出來（水面那條帶子要保留照片裡的手錶）
             // 一開始就先在水裡撒一些新氣泡，不用等它們從底部浮上來
             for (let i = 0; i < 20; i++) spawnBubble(Math.random() * IMG_W, 600 + Math.random() * 456);
             requestAnimationFrame(animate);
         });
 
         // ===== 10. 錶冠：轉動錶冠時，依模式「調時間／換城市／設定倒數／調夜光」 =====
-        const MODES = ["調時間", "世界時間", "倒數計時", "夜光"];
-        let mode = 0;
+        const MODES = ["調時間", "世界時間", "倒數計時", "碼錶", "鬧鐘", "夜光"];
+        const M = { TIME: 0, WORLD: 1, TIMER: 2, WATCH: 3, ALARM: 4, NIGHT: 5 };
+        let mode = M.TIME;
         let timeOffset = 0;  // 調時間：比真實時間快（正）或慢（負）多少毫秒
         let cityIndex = 0;   // 世界時間：目前選到的城市
         let nightManual = null; // 夜光：用錶冠手動調的亮度（0 = 白天，1 = 全暗只剩夜光）；null = 自動
         let nightAuto = 0;      // 依選到城市的日出、日落算出來的天色（第 11 段）
         const timer = { set: 0, startAt: 0, endAt: 0, running: false, doneAt: -1e9 };
+        const sw = { elapsed: 0, startAt: 0, running: false, laps: [], lastStep: 0 }; // 碼錶
+        const alarm = { on: false, min: 7 * 60, firedKey: "", lastStep: 0, ringAt: -1e9 }; // 鬧鐘（本地時間第幾分鐘）
         const crown = { angle: 0, spin: 0, step: 0, drag: null, drawn: false };
 
         // 世界時間的城市；電腦所在的時區排第一個（當作「本地」）
@@ -1202,6 +2004,9 @@
         const timerMark = document.getElementById("timerMark");
         const timerArc = document.getElementById("timerArc");
         const timerEnd = document.getElementById("timerEnd");
+        const alarmMark = document.getElementById("alarmMark");
+        const actionButton = document.getElementById("crownAction");
+        const lapButton = document.getElementById("crownLap");
 
         // 上層錶盤跟原本的錶盤用同一個變形
         document.getElementById("dialTop").setAttribute("transform", matrix);
@@ -1225,31 +2030,35 @@
         function turnCrown(deg) {
             crown.angle += deg;
             crown.spin = Math.min(1, crown.spin + Math.abs(deg) / 40); // 齒紋動態的強度
-            if (mode === 0) {
+            if (mode === M.TIME) {
                 timeOffset += deg * 6000;            // 每轉 1 度 = 6 秒，滾輪一格（50 度）= 5 分鐘
-            } else if (mode === 3) {
+            } else if (mode === M.NIGHT) {
                 setNight((nightManual ?? nightAuto) + deg / 300); // 滾輪約 6 格從白天到全暗；一轉就改成手動
             } else {
-                crown.step += deg;                   // 世界時間、倒數計時：每累積 45 度算「一格」
+                crown.step += deg;                   // 其他模式：每累積 45 度算「一格」
                 const steps = Math.trunc(crown.step / 45);
                 if (steps) {
                     crown.step = 0;                  // 餘數不累積，滾輪每一格都剛好跳一格
                     const dir = Math.sign(steps);
                     for (let i = 0; i < Math.abs(steps); i++) {
-                        if (mode === 1) cityIndex = (cityIndex + dir + CITIES.length) % CITIES.length;
-                        else stepTimer(dir);
+                        if (mode === M.WORLD) cityIndex = (cityIndex + dir + CITIES.length) % CITIES.length;
+                        else if (mode === M.TIMER) stepTimer(dir);
+                        else if (mode === M.WATCH) stepStopwatch(dir);
+                        else stepAlarm(dir);
                     }
                 }
             }
             updateClock();
+            saveSettings();
         }
 
         function setMode(m) {
             mode = (m + MODES.length) % MODES.length;
             crown.step = 0;
             modeButtons.forEach((b, i) => b.classList.toggle("active", i === mode));
-            if (mode === 2) askNotifyPermission(); // 第一次進倒數模式時，詢問能不能發通知
-            renderStatus(Date.now());
+            if (mode === M.TIMER || mode === M.ALARM) askNotifyPermission(); // 第一次用到時，詢問能不能發通知
+            updateClock();
+            saveSettings();
         }
 
         // v = 手動的亮度；null = 回到自動（跟著日出日落）
@@ -1261,6 +2070,7 @@
         function applyNight() {
             const night = nightManual ?? nightAuto;
             nightShade.style.opacity = night * 0.82;
+            document.body.style.setProperty("--night", (night * 0.82).toFixed(3)); // 直式手機時舞台外面也一起變暗
             lume.style.opacity = Math.min(1, night * 1.3);
         }
 
@@ -1314,6 +2124,13 @@
         // 時間到：數字閃爍、手錶周圍冒出一大堆氣泡、水花噴一次
         function timerDone(now) {
             timer.doneAt = now;
+            ring("⏰ 時間到！", "倒數計時結束了。");
+        }
+
+        // 倒數、鬧鐘共用的提醒：數字閃爍、一大堆氣泡、手錶被晃一下、鐘聲、系統通知
+        function ring(title, body) {
+            digital.classList.remove("alarm");
+            void digital.offsetWidth;          // 重新觸發閃爍動畫
             digital.classList.add("alarm");
             setTimeout(() => digital.classList.remove("alarm"), 4000);
             for (let i = 0; i < 10; i++) {
@@ -1322,8 +2139,56 @@
             splash.t = 0;
             splash.burst = false;
             splash.period = 3;
-            playChime();       // 提示音（第 12 段）
-            notifyTimerDone(); // 系統通知：切到別的視窗也看得到
+            bob.vy -= 40;                      // 手錶被氣泡往上頂一下
+            playChime();                       // 提示音（第 12 段）
+            notify(title, body);               // 系統通知：切到別的視窗也看得到
+        }
+
+        // --- 碼錶 ---
+        // 錶冠往上轉一格 = 開始／暫停；往下轉一格 = 分段（跑的時候）或歸零（停著的時候）
+        // 也可以按畫面上的按鈕，或空白鍵開始／暫停、L 分段
+        const swTime = now => sw.elapsed + (sw.running ? now - sw.startAt : 0);
+        function swToggle() {
+            const now = Date.now();
+            if (sw.running) sw.elapsed += now - sw.startAt;
+            else sw.startAt = now;
+            sw.running = !sw.running;
+        }
+        function swLap() {
+            if (!sw.running) return;
+            sw.laps.unshift(swTime(Date.now()));
+            sw.laps.length = Math.min(sw.laps.length, 99);
+        }
+        function swReset() {
+            Object.assign(sw, { elapsed: 0, running: false, laps: [] });
+        }
+        function stepStopwatch(dir) {
+            const now = performance.now();
+            if (now - sw.lastStep < 350) return; // 拖錶冠時一次只算一下，免得開始又馬上暫停
+            sw.lastStep = now;
+            if (dir > 0) swToggle();
+            else if (sw.running) swLap();
+            else swReset();
+        }
+        // 毫秒 → 「01:23.4」（超過一小時：「1:01:23.4」）
+        function fmtSW(ms) {
+            const tenths = Math.floor(ms / 100), s = Math.floor(tenths / 10);
+            const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+            return (h ? `${h}:${pad(m)}` : pad(m)) + `:${pad(s % 60)}.${tenths % 10}`;
+        }
+
+        // --- 鬧鐘 ---
+        // 時間用電腦的本地時間（不受調時間、世界時間影響）；轉錶冠一格 = 5 分鐘，轉得快一格 = 15 分鐘
+        function localMinute(now) {
+            const t = zonedTime(now, LOCAL_TZ);
+            return { min: t.getUTCHours() * 60 + t.getUTCMinutes(), key: t.toISOString().slice(0, 16) };
+        }
+        function stepAlarm(dir) {
+            const now = performance.now(), fast = now - alarm.lastStep < 120;
+            alarm.lastStep = now;
+            alarm.min = ((alarm.min + dir * (fast ? 15 : 5)) % 1440 + 1440) % 1440;
+            alarm.on = true;
+            alarm.firedKey = alarmOccurrence(Date.now()).key; // 調到「現在」或「剛剛」時，不要馬上響
         }
 
         // --- 狀態文字 ---
@@ -1340,15 +2205,15 @@
         }
 
         function renderStatus(now) {
-            let text, canReset = false;
-            if (mode === 0) {
+            let text, canReset = false, action = "", lap = false;
+            if (mode === M.TIME) {
                 if (Math.abs(timeOffset) < 30000) {
                     text = "轉動錶冠調整時間（往上快轉、往下倒轉）";
                 } else {
                     text = `已調${timeOffset > 0 ? "快" : "慢"} ${formatDuration(timeOffset)}`;
                     canReset = true;
                 }
-            } else if (mode === 1) {
+            } else if (mode === M.WORLD) {
                 const city = CITIES[cityIndex];
                 const diff = (zonedTime(now, city.tz) - zonedTime(now, LOCAL_TZ)) / 3600000;
                 const note = cityIndex === 0 ? "本地時間"
@@ -1356,7 +2221,7 @@
                     : `比本地${diff > 0 ? "快" : "慢"} ${Math.abs(diff)} 小時`;
                 text = `${city.name}（${note}）　轉動錶冠換城市`;
                 canReset = cityIndex !== 0;
-            } else if (mode === 2) {
+            } else if (mode === M.TIMER) {
                 if (timer.running) {
                     text = `倒數中，剩下 ${mmss(timer.endAt - now)}`;
                     canReset = true;
@@ -1368,6 +2233,29 @@
                 } else {
                     text = "轉動錶冠設定分鐘（最多 60 分鐘）";
                 }
+            } else if (mode === M.WATCH) {
+                const elapsed = swTime(now);
+                if (!elapsed) {
+                    text = "錶冠往上轉一格開始（或按空白鍵）";
+                    action = "開始";
+                } else {
+                    text = `碼錶 ${fmtSW(elapsed)}`;
+                    if (sw.laps.length) {
+                        const last = sw.laps[0] - (sw.laps[1] ?? 0);
+                        text += `　第 ${sw.laps.length} 段 ${fmtSW(last)}`;
+                    }
+                    text += sw.running ? "　往下轉：分段" : "　已暫停，往下轉：歸零";
+                    action = sw.running ? "暫停" : "繼續";
+                    lap = sw.running;
+                    canReset = !sw.running;
+                }
+            } else if (mode === M.ALARM) {
+                const left = ((alarm.min - localMinute(now).min) % 1440 + 1440) % 1440 || 1440;
+                text = alarm.on
+                    ? `鬧鐘 ${hhmm(alarm.min)}（本地時間，還有 ${formatDuration(left * 60000)}）　轉動錶冠調整`
+                    : `鬧鐘關閉（設定在 ${hhmm(alarm.min)}）　轉動錶冠調整就會開啟`;
+                if (now - alarm.ringAt < 4000) text = `鬧鐘 ${hhmm(alarm.min)} 到了！`;
+                action = alarm.on ? "關閉" : "開啟";
             } else if (nightManual !== null) {
                 text = `夜光 ${Math.round(nightManual * 100)}%（手動）`;
                 canReset = true;                     // 重設 = 回到自動
@@ -1376,24 +2264,47 @@
                 text = w ? `自動：日落 ${hhmm(w.sunset)} 變暗、日出 ${hhmm(w.sunrise)} 變亮　轉錶冠改手動`
                          : "轉動錶冠讓天色變暗，刻度和指針會發出夜光";
             }
-            if (timer.running && mode !== 2) text += `　｜　倒數 ${mmss(timer.endAt - now)}`; // 其他模式也看得到倒數
+            // 其他模式也看得到正在跑的倒數、碼錶
+            if (timer.running && mode !== M.TIMER) text += `　｜　倒數 ${mmss(timer.endAt - now)}`;
+            if (sw.running && mode !== M.WATCH) text += `　｜　碼錶 ${fmtSW(swTime(now)).slice(0, -2)}`;
             if (statusText.textContent !== text) statusText.textContent = text;
             resetButton.hidden = !canReset;
+            actionButton.hidden = !action;
+            if (actionButton.textContent !== action) actionButton.textContent = action;
+            lapButton.hidden = !lap;
         }
 
         modeButtons.forEach((b, i) => b.addEventListener("click", () => setMode(i)));
         resetButton.addEventListener("click", () => {
-            if (mode === 0) timeOffset = 0;
-            else if (mode === 1) cityIndex = 0;
-            else if (mode === 2) { timer.running = false; timer.set = 0; }
+            if (mode === M.TIME) timeOffset = 0;
+            else if (mode === M.WORLD) cityIndex = 0;
+            else if (mode === M.TIMER) { timer.running = false; timer.set = 0; }
+            else if (mode === M.WATCH) swReset();
             else setNight(null);
             updateClock();
+            saveSettings();
+        });
+        // 碼錶的開始／暫停、鬧鐘的開啟／關閉
+        actionButton.addEventListener("click", () => {
+            if (mode === M.WATCH) swToggle();
+            else if (mode === M.ALARM) {
+                alarm.on = !alarm.on;
+                alarm.firedKey = alarmOccurrence(Date.now()).key;
+                if (alarm.on) askNotifyPermission();
+            }
+            updateClock();
+            saveSettings();
+        });
+        lapButton.addEventListener("click", () => {
+            swLap();
+            renderStatus(Date.now());
         });
 
         // --- 滑鼠、手指、鍵盤操作 ---
         // 錶冠在照片中的位置（圖片座標）：「REG. T.M.」護橋窗口裡那顆有齒紋的錶冠，用斜放的橢圓判斷
         const CROWN = { x: 1095, y: 288, rx: 52, ry: 34, angle: 33 };
         function isOverCrown(p) {
+            p = toWatchPoint(p);                      // 手錶在浮沉，先換回手錶沒動時的位置
             const a = CROWN.angle * Math.PI / 180, dx = p.x - CROWN.x, dy = p.y - CROWN.y;
             const u = dx * Math.cos(a) + dy * Math.sin(a);
             const v = -dx * Math.sin(a) + dy * Math.cos(a);
@@ -1423,9 +2334,9 @@
                 if (dy) turnCrown(dy * 2.5);
                 return;
             }
-            // 游標提示：錶冠上是「抓取」，水裡是「手指」（可以點出氣泡）
+            // 游標提示：錶冠上是「抓取」，水面、水裡是「手指」（可以點出漣漪、氣泡）
             const p = toImagePoint(e);
-            document.body.style.cursor = isOverCrown(p) ? "grab" : isUnderwater(p) ? "pointer" : "";
+            document.body.style.cursor = isOverCrown(p) ? "grab" : isUnderwater(p) || isOnSurface(p) ? "pointer" : "";
         });
         addEventListener("pointerup", () => {
             if (!crown.drag) return;
@@ -1435,11 +2346,18 @@
         });
         addEventListener("pointercancel", () => crown.drag = null);
 
-        // 鍵盤：↑↓ 轉錶冠，←→ 換模式，F 全螢幕
+        // 鍵盤：↑↓ 轉錶冠，←→ 換模式，F 全螢幕，M 海浪聲；碼錶模式：空白鍵開始／暫停、L 分段
         addEventListener("keydown", e => {
             if (e.ctrlKey || e.altKey || e.metaKey) return; // 留給瀏覽器的快捷鍵
+            if (e.target.closest?.("button")) {             // 焦點在按鈕上時，空白鍵、Enter 留給按鈕
+                if (e.key === " " || e.key === "Enter") return;
+            }
+            const key = e.key.toLowerCase();
             if (e.key === "ArrowUp") turnCrown(15);
-            else if (e.key === "f" || e.key === "F") toggleFullscreen();
+            else if (key === "f") toggleFullscreen();
+            else if (key === "m") toggleSetting("waves");
+            else if (mode === M.WATCH && e.key === " ") { swToggle(); updateClock(); }
+            else if (mode === M.WATCH && key === "l") { swLap(); renderStatus(Date.now()); }
             else if (e.key === "ArrowDown") turnCrown(-15);
             else if (e.key === "ArrowRight") setMode(mode + 1);
             else if (e.key === "ArrowLeft") setMode(mode - 1);
@@ -1528,6 +2446,7 @@
             ["滿月", "🌕"], ["虧凸月", "🌖"], ["下弦月", "🌗"], ["殘月", "🌘"]
         ];
         const SYNODIC_DAYS = 29.530589; // 月亮圓缺一輪的天數
+        const KNOWN_NEW_MOON = Date.UTC(2000, 0, 6, 18, 14); // 2000 年 1 月 6 日的新月（沒有天氣資料時用來推算月相）
 
         // "2026-12-18T17:07" → 當地第幾分鐘（17 × 60 + 7）
         const minutesOf = iso => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
@@ -1595,11 +2514,16 @@
             const wave = waves[city.tz];
             waveAmpTarget = wave === undefined ? 1 : Math.min(1.8, Math.max(0.35, 0.35 + 0.65 * wave));
 
+            // 天氣 → 畫面效果（第 13 段）：雲量、霧、雨、雪、雷雨，以及月相（決定月光多亮）
+            // 月相沒有網路也算得出來：從一次已知的新月開始，每 29.53 天一輪
+            const moon = w ? (((w.moon + (ms - w.moonAt) / 86400000 / SYNODIC_DAYS) % 1) + 1) % 1
+                           : ((((ms - KNOWN_NEW_MOON) / 86400000 / SYNODIC_DAYS) % 1) + 1) % 1;
+            setSky(w ? w.code : -1, (1 - Math.cos(2 * Math.PI * moon)) / 2);
+
             // 天氣那一行
             let parts = [];
             if (w) {
                 const [desc, icon] = WEATHER_CODES[w.code] ?? ["", ""];
-                const moon = (((w.moon + (ms - w.moonAt) / 86400000 / SYNODIC_DAYS) % 1) + 1) % 1;
                 const [moonName, moonIcon] = MOON_PHASES[Math.round(moon * 8) % 8];
                 parts = [
                     `${w.code === 0 && !w.isDay ? "🌙" : icon} ${desc} ${Math.round(w.temp)}°C`,
@@ -1628,6 +2552,7 @@
             if (!window.AudioContext) return;
             audioCtx ??= new AudioContext();
             if (audioCtx.state === "suspended") audioCtx.resume();
+            if (settings.waves) startWaveSound(); // 上次開著海浪聲：第一次點畫面時才能開始播（第 14 段）
         }
         addEventListener("pointerdown", unlockAudio);
         addEventListener("keydown", unlockAudio);
@@ -1642,11 +2567,19 @@
             }
         }
 
+        // 整點報時：輕輕的「叮—咚」
+        function playHourChime() {
+            if (!audioCtx || audioCtx.state !== "running") return;
+            const start = audioCtx.currentTime + 0.05;
+            bell(1046.5, start, 0.07);  // C6
+            bell(784, start + 0.45, 0.07); // G5
+        }
+
         // 一聲鐘響：基音加上兩個鐘聲特有的泛音，快速敲響後慢慢衰減
-        function bell(freq, at) {
+        function bell(freq, at, volume = 0.15) {
             const out = audioCtx.createGain();
             out.gain.setValueAtTime(0.0001, at);
-            out.gain.exponentialRampToValueAtTime(0.15, at + 0.01);
+            out.gain.exponentialRampToValueAtTime(volume, at + 0.01);
             out.gain.exponentialRampToValueAtTime(0.0001, at + 1.4);
             out.connect(audioCtx.destination);
             for (const [ratio, level] of [[1, 1], [2.76, 0.3], [5.4, 0.1]]) {
@@ -1666,10 +2599,10 @@
                 Promise.resolve(Notification.requestPermission()).catch(() => {});
             }
         }
-        function notifyTimerDone() {
+        function notify(title, body) {
             if (!("Notification" in window) || Notification.permission !== "granted") return;
             try {
-                new Notification("⏰ 時間到！", { body: "倒數計時結束了。", tag: "clock-timer" });
+                new Notification(title, { body, tag: "clock-alert", icon: "icons/icon-192.png" });
             } catch { /* 有些瀏覽器（例如手機）不能直接 new Notification，就只靠畫面和聲音提醒 */ }
         }
 
@@ -1688,9 +2621,422 @@
             fullscreenBtn.textContent = document.fullscreenElement ? "離開全螢幕" : "全螢幕";
         });
 
+        // ===== 13. 把天氣畫在畫面上：陰天、霧、雨、雪、雷雨，晚上的月光 =====
+        // sky.light：陽光被雲擋掉之後剩多少（慢慢變，換城市時不會一下子跳暗）
+        const sky = { code: null, cloud: 0, fog: 0, rain: 0, snow: 0, thunder: false, moon: 0, light: 1 };
+        const haze = document.getElementById("haze");
+
+        // WMO 天氣代碼 → [雲量, 霧, 雨, 雪, 打雷]（-1 = 沒有天氣資料）
+        function skyOf(code) {
+            if (code < 0) return [0, 0, 0, 0, false];
+            if (code <= 3) return [[0, 0.12, 0.35, 0.65][code], 0, 0, 0, false];
+            if (code === 45 || code === 48) return [0.55, 1, 0, 0, false];
+            const rain = { 51: 0.25, 53: 0.35, 55: 0.45, 56: 0.35, 57: 0.45, 61: 0.45, 63: 0.7, 65: 1, 66: 0.6, 67: 0.9,
+                           80: 0.5, 81: 0.75, 82: 1, 95: 0.9, 96: 1, 99: 1 }[code] ?? 0;
+            const snow = { 71: 0.4, 73: 0.7, 75: 1, 77: 0.4, 85: 0.6, 86: 1 }[code] ?? 0;
+            return [0.45 + 0.4 * Math.max(rain, snow), 0, rain, snow, code >= 95];
+        }
+
+        // moon：月亮被照亮的比例（0 = 新月，1 = 滿月）
+        function setSky(code, moon) {
+            sky.moon = moon;
+            if (code === sky.code) return;
+            sky.code = code;
+            [sky.cloud, sky.fog, sky.rain, sky.snow, sky.thunder] = skyOf(code);
+            haze.style.opacity = Math.min(1, 0.28 * sky.cloud + 0.6 * sky.fog);
+        }
+
+        // --- 雨、雪：從上面落下來，碰到水面就消失，雨滴在水面打出小漣漪 ---
+        const weatherCanvas = document.getElementById("weatherCanvas");
+        const WEATHER_H = 620;                        // 只畫到水面帶的下緣
+        placeCanvas(weatherCanvas, 0, 0, IMG_W, WEATHER_H);
+        const weatherCtx = weatherCanvas.getContext("2d");
+        const flash = document.getElementById("flash");
+        const rainDrops = [], flakes = [];
+        const WIND = 0.18;                            // 雨往右下斜
+        let weatherDrawn = false, flashLevel = 0, flashAt = 0, nextFlash = 0;
+
+        // anywhere：一開始就撒滿整個天空；否則從畫面上方落下來
+        // f：落在水面帶的哪個深度（0 = 遠，1 = 近）
+        function newDrop(anywhere) {
+            return {
+                x: Math.random() * (IMG_W + 200) - 200,
+                y: anywhere ? Math.random() * 500 - 40 : -40 - Math.random() * 300,
+                v: 1100 + Math.random() * 500, len: 16 + Math.random() * 18,
+                a: 0.12 + Math.random() * 0.22, f: Math.random()
+            };
+        }
+        function newFlake(anywhere) {
+            const z = Math.random();
+            return {
+                x: Math.random() * IMG_W, y: anywhere ? Math.random() * 500 - 20 : -10 - Math.random() * 200,
+                v: 40 + z * 90, r: 1 + z * 2.6, a: 0.35 + z * 0.5, f: Math.random(),
+                w: 0.6 + Math.random(), p: Math.random() * 6.3
+            };
+        }
+        // 這個位置、這個深度的水面高度
+        const landY = (x, f, t) => lineY(SURFACE, x) + f * (lineY(BOTTOM, x) - lineY(SURFACE, x)) + waveDY(x, t);
+
+        function drawWeather(t, dt) {
+            sky.light += ((1 - 0.55 * sky.cloud) - sky.light) * Math.min(1, dt * 0.5);
+            const g = weatherCtx;
+            const rainN = Math.round(sky.rain * 140), snowN = Math.round(sky.snow * 160);
+            if (rainN || snowN || rainDrops.length || flakes.length || weatherDrawn) {
+                g.clearRect(0, 0, IMG_W, WEATHER_H);
+                weatherDrawn = rainDrops.length + flakes.length > 0;
+            }
+            while (rainDrops.length < rainN) rainDrops.push(newDrop(rainDrops.length === 0 || rainN - rainDrops.length > 20));
+            while (flakes.length < snowN) flakes.push(newFlake(flakes.length === 0 || snowN - flakes.length > 20));
+
+            // 雨：細細的斜線
+            const dim = 0.45 + 0.55 * sky.light;
+            g.strokeStyle = "rgb(200, 222, 255)";
+            g.lineWidth = 1.2;
+            g.lineCap = "round";
+            for (let i = rainDrops.length - 1; i >= 0; i--) {
+                const d = rainDrops[i];
+                d.y += d.v * dt;
+                d.x += d.v * WIND * dt;
+                if (d.y >= landY(d.x, d.f, t)) {
+                    if (d.x > 0 && d.x < IMG_W && Math.random() < 0.5) { // 一半的雨滴打出漣漪就夠密了
+                        addRipple(d.x, 0.5 + Math.random() * 1.2, { f: d.f, life: 0.7, a: 1.2 });
+                    }
+                    if (rainDrops.length > rainN) rainDrops.splice(i, 1); // 雨變小：落下去就不補了
+                    else Object.assign(d, newDrop(false));
+                    continue;
+                }
+                g.globalAlpha = d.a * dim;
+                g.beginPath();
+                g.moveTo(d.x, d.y);
+                g.lineTo(d.x - d.len * WIND, d.y - d.len);
+                g.stroke();
+            }
+            // 雪：圓圓的小點，左右飄著慢慢落下
+            g.fillStyle = "rgb(235, 242, 255)";
+            for (let i = flakes.length - 1; i >= 0; i--) {
+                const s = flakes[i];
+                s.y += s.v * dt;
+                s.x += (Math.sin(t * s.w + s.p) * 18 + 8) * dt;
+                if (s.y >= landY(s.x, s.f, t)) {
+                    if (flakes.length > snowN) flakes.splice(i, 1);
+                    else Object.assign(s, newFlake(false));
+                    continue;
+                }
+                g.globalAlpha = s.a * dim;
+                g.beginPath();
+                g.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                g.fill();
+            }
+            g.globalAlpha = 1;
+
+            // 雷雨：每隔 5～17 秒閃一次，閃完 0.15 秒再補一下
+            if (sky.thunder && t > nextFlash) {
+                if (nextFlash) { flashLevel = 1; flashAt = t; }
+                nextFlash = t + 5 + Math.random() * 12;
+            }
+            if (flashLevel > 0.005) {
+                if (t - flashAt > 0.15 && t - flashAt < 0.17) flashLevel = Math.max(flashLevel, 0.75);
+                flashLevel *= Math.exp(-dt * 7);
+                flash.style.opacity = (flashLevel * 0.55).toFixed(3);
+            } else if (flash.style.opacity !== "0") {
+                flashLevel = 0;
+                flash.style.opacity = "0";
+            }
+        }
+
+        // --- 月光：晚上在水面上畫一條閃閃發亮的月光倒影，滿月最亮、新月沒有，雲越多越暗 ---
+        const moonCanvas = document.getElementById("moonCanvas");
+        const moonGlow = document.getElementById("moonGlow");
+        const MOON = { x: 0, y: 430, w: IMG_W, h: 200, cx: 1610, spread: 1 }; // 畫布範圍；倒影的中心線 cx、寬度比例
+        placeCanvas(moonCanvas, MOON.x, MOON.y, MOON.w, MOON.h);
+        const moonCtx = moonCanvas.getContext("2d");
+        let moonDrawn = false;
+
+        // 倒影放在「畫面上看得到的、手錶旁邊空著的水面」：右邊（1300～1920）或左邊（0～610），哪邊露出來多就放哪邊
+        // （視窗窄、手機直放時，照片兩側會被裁掉）；月亮的光暈放在倒影正上方
+        function placeMoon() {
+            const half = innerWidth / 2 / view.scale;
+            const left = IMG_W / 2 - view.ox / view.scale - half, right = left + 2 * half;
+            const zones = [[1300, IMG_W], [0, 610]].map(([a, b]) => [Math.max(a, left + 30), Math.min(b, right - 30)]);
+            const [a, b] = zones.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
+            MOON.cx = b > a ? (a + b) / 2 : 1610;
+            MOON.spread = Math.max(0.3, Math.min(1, (b - a) / 300));
+            moonGlow.style.background = `radial-gradient(circle at ${(MOON.cx / IMG_W * 100).toFixed(1)}% 4%, ` +
+                "rgba(205, 220, 255, 0.35), rgba(160, 185, 235, 0.12) 18%, transparent 42%)";
+        }
+        placeMoon();
+        addEventListener("resize", placeMoon);
+        const hash = n => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); }; // 0～1 的假亂數
+
+        const moonLight = () => (nightManual ?? nightAuto) * sky.moon * (1 - 0.85 * sky.cloud);
+
+        function drawMoon(t) {
+            const k = moonLight();
+            const glow = (k * 0.9).toFixed(3);
+            if (moonGlow.style.opacity !== glow) moonGlow.style.opacity = glow;
+            const g = moonCtx;
+            if (k < 0.02) {
+                if (moonDrawn) g.clearRect(0, 0, MOON.w, MOON.h);
+                moonDrawn = false;
+                return;
+            }
+            moonDrawn = true;
+            g.setTransform(1, 0, 0, 1, -MOON.x, -MOON.y); // 用圖片座標畫
+            g.clearRect(MOON.x, MOON.y, MOON.w, MOON.h);
+            g.globalCompositeOperation = "lighter";
+
+            // 一條柔和的光帶，貼著水面帶
+            const bw = 150 * MOON.spread;
+            const band = g.createLinearGradient(MOON.cx - bw, 0, MOON.cx + bw, 0);
+            band.addColorStop(0, "rgba(190, 210, 255, 0)");
+            band.addColorStop(0.5, `rgba(190, 210, 255, ${0.25 * k})`);
+            band.addColorStop(1, "rgba(190, 210, 255, 0)");
+            g.fillStyle = band;
+            g.beginPath();
+            for (let x = MOON.cx - bw; x <= MOON.cx + bw; x += 10) g.lineTo(x, landY(x, 0, t));
+            for (let x = MOON.cx + bw; x >= MOON.cx - bw; x -= 10) g.lineTo(x, landY(x, 1, t));
+            g.fill();
+
+            // 一閃一閃的碎光：遠處（上緣）集中、短；近處（下緣）散開、長
+            g.fillStyle = "rgb(225, 235, 255)";
+            for (let i = 0; i < 90; i++) {
+                const f = (i + 0.5) / 90;
+                const spread = (18 + f * 120) * MOON.spread;
+                const n = Math.floor(t * 5 + hash(i) * 10);          // 每一片各自換位置，不會整排一起跳
+                const off = (hash(i * 3.7 + n * 1.3) - 0.5) * 2 * spread * (0.35 + 0.65 * hash(i + n * 0.7));
+                const x = MOON.cx + off;
+                const len = (3 + f * 20) * (0.4 + hash(i * 5.3 + n));
+                const twinkle = 0.5 + 0.5 * Math.sin(t * 5 + i * 1.7);
+                g.globalAlpha = Math.min(1, 1.25 * k * (0.3 + 0.7 * twinkle) * (1 - 0.6 * Math.abs(off) / spread));
+                g.fillRect(x - len / 2, landY(x, f, t), len, 0.7 + f);
+            }
+            g.globalAlpha = 1;
+            g.globalCompositeOperation = "source-over";
+        }
+
+        // ===== 14. 整點報時、鬧鐘、海浪聲、滴答聲、螢幕常亮、視差、記住設定、安裝成 App =====
+        const settings = { chime: true, waves: false, tick: false, wake: false };
+        const toggleButtons = [...document.querySelectorAll("#toggles button")];
+        function renderToggles() {
+            toggleButtons.forEach(b => b.setAttribute("aria-pressed", settings[b.dataset.key]));
+        }
+        function toggleSetting(key) {
+            settings[key] = !settings[key];
+            unlockAudio();                      // 按按鈕、按 M 都算使用者操作，可以開始出聲音
+            if (key === "wake") applyWake();
+            renderToggles();
+            saveSettings();
+        }
+        toggleButtons.forEach(b => b.addEventListener("click", () => {
+            toggleSetting(b.dataset.key);
+            b.blur();
+        }));
+        toggleButtons.find(b => b.dataset.key === "wake").hidden = !("wakeLock" in navigator); // 不支援就不顯示
+
+        // --- 整點報時、鬧鐘（每次更新時鐘時檢查；用本地的真實時間） ---
+        let lastHourKey = null;
+        // 鬧鐘最近一次「該響」是哪一分鐘（diff：已經過了幾分鐘）
+        function alarmOccurrence(now) {
+            const diff = ((localMinute(now).min - alarm.min) % 1440 + 1440) % 1440;
+            return { diff, key: localMinute(now - diff * 60000).key };
+        }
+        function checkBells(now) {
+            const { min, key } = localMinute(now);
+            const hourKey = key.slice(0, 13);
+            if (lastHourKey !== null && hourKey !== lastHourKey && min % 60 === 0 && settings.chime) {
+                playHourChime();
+                for (let i = 0; i < 3; i++) {
+                    setTimeout(() => burstBubbles(860 + Math.random() * 240, 680 + Math.random() * 120), i * 260);
+                }
+            }
+            lastHourKey = hourKey;
+            // 晚 2 分鐘內都還會響（瀏覽器在背景時計時器會變慢）
+            const occ = alarmOccurrence(now);
+            if (alarm.on && occ.diff < 2 && alarm.firedKey !== occ.key) {
+                alarm.firedKey = occ.key;
+                alarm.ringAt = now;
+                ring("⏰ 鬧鐘", `${hhmm(alarm.min)} 到了。`);
+            }
+        }
+
+        // --- 海浪聲：低沉的噪音當作浪聲，跟著湧浪的節奏一漲一退，浪越高越大聲 ---
+        const waveSound = { src: null, filter: null, gain: null, stopTimer: 0 };
+        function startWaveSound() {
+            if (!audioCtx || waveSound.src) return;
+            const rate = audioCtx.sampleRate, len = rate * 4;
+            const buf = audioCtx.createBuffer(1, len, rate), d = buf.getChannelData(0);
+            let last = 0;
+            for (let i = 0; i < len; i++) {             // 「棕色噪音」：比白噪音低沉，像遠處的浪
+                last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+                d[i] = last * 3.5;
+            }
+            const fade = Math.floor(rate * 0.2);        // 頭尾交疊淡入淡出，重複播放時接縫才不會「喀」一聲
+            for (let i = 0; i < fade; i++) {
+                const k = i / fade;
+                d[i] = d[i] * k + d[len - fade + i] * (1 - k);
+            }
+            const src = audioCtx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            src.loopEnd = (len - fade) / rate;
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = "lowpass";
+            filter.frequency.value = 400;
+            filter.Q.value = 0.5;
+            const gain = audioCtx.createGain();
+            gain.gain.value = 0;
+            src.connect(filter).connect(gain).connect(audioCtx.destination);
+            src.start();
+            Object.assign(waveSound, { src, filter, gain });
+        }
+
+        // --- 滴答聲：調時間模式時，秒數每跳一下就響一聲（滴、答輪流） ---
+        function playTick(at, tock) {
+            const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.value = tock ? 1900 : 2400;
+            g.gain.setValueAtTime(0.0001, at);
+            g.gain.exponentialRampToValueAtTime(0.05, at + 0.002);
+            g.gain.exponentialRampToValueAtTime(0.0001, at + 0.035);
+            osc.connect(g).connect(audioCtx.destination);
+            osc.start(at);
+            osc.stop(at + 0.05);
+        }
+
+        let soundFrame = 0, lastTickSec = 0, lastTickAt = 0, tickTock = false;
+        function updateSounds(t) {
+            if (!audioCtx || audioCtx.state !== "running") return;
+            const at = audioCtx.currentTime;
+            if (settings.waves && !waveSound.src) startWaveSound();
+            if (waveSound.src && soundFrame++ % 6 === 0) {   // 音量不用每一幀都改
+                const swell = 0.5 + 0.35 * Math.sin(2 * Math.PI * t / 6.5) + 0.15 * Math.sin(2 * Math.PI * t / 3.2);
+                const amp = Math.min(1.6, Math.max(0.4, waveAmp));
+                waveSound.gain.gain.setTargetAtTime(settings.waves ? (0.04 + 0.1 * swell) * amp : 0, at, 0.4);
+                waveSound.filter.frequency.setTargetAtTime(260 + 700 * swell * amp, at, 0.4);
+                if (!settings.waves && !waveSound.stopTimer) { // 關掉：淡出後停掉，不佔用電腦
+                    waveSound.stopTimer = setTimeout(() => {
+                        waveSound.stopTimer = 0;
+                        if (settings.waves || !waveSound.src) return;
+                        waveSound.src.stop();
+                        waveSound.src = null;
+                    }, 2000);
+                }
+            }
+            if (settings.tick && mode === M.TIME) {
+                const sec = Math.floor((Date.now() + timeOffset) / 1000);
+                if (sec !== lastTickSec) {
+                    const p = performance.now();
+                    if (p - lastTickAt > 60) {                // 轉錶冠快轉時不要響成一片
+                        playTick(at, tickTock = !tickTock);
+                        lastTickAt = p;
+                    }
+                    lastTickSec = sec;
+                }
+            }
+        }
+
+        // --- 螢幕常亮（Wake Lock API）：切到別的分頁會自動解除，切回來再重新要求 ---
+        let wakeLock = null;
+        async function applyWake() {
+            if (!("wakeLock" in navigator)) return;
+            const want = settings.wake && document.visibilityState === "visible";
+            if (want && !wakeLock) {
+                try {
+                    wakeLock = await navigator.wakeLock.request("screen");
+                    wakeLock.addEventListener("release", () => wakeLock = null);
+                } catch { /* 例如電池省電模式時會被拒絕 */ }
+            } else if (!want && wakeLock) {
+                wakeLock.release();
+                wakeLock = null;
+            }
+        }
+        document.addEventListener("visibilitychange", applyWake);
+
+        // --- 視差：滑鼠移動（手機是傾斜）時，整個畫面往反方向移一點；
+        //     近的氣泡、雨移得多，遠的水中微粒移得少，看起來就有前後的距離 ---
+        const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches; // 系統設定「減少動態效果」就不做
+        const clamp1 = v => Math.max(-1, Math.min(1, v));
+        addEventListener("pointermove", e => {
+            if (e.pointerType !== "mouse" || reduceMotion) return;
+            pan.tx = (e.clientX / innerWidth - 0.5) * 2;
+            pan.ty = (e.clientY / innerHeight - 0.5) * 2;
+        });
+        addEventListener("mouseout", e => {
+            if (!e.relatedTarget) pan.tx = pan.ty = 0; // 滑鼠離開視窗：回到中間
+        });
+        let tiltBase = null;
+        addEventListener("deviceorientation", e => {
+            if (reduceMotion || e.gamma == null) return;
+            tiltBase = tiltBase === null ? e.beta : tiltBase + (e.beta - tiltBase) * 0.01; // 慢慢適應手機拿的角度
+            pan.tx = clamp1(e.gamma / 20);
+            pan.ty = clamp1((e.beta - tiltBase) / 20);
+        });
+        // iPhone 要先問過才能讀傾斜角度：第一次點畫面時問
+        let askedTilt = false;
+        addEventListener("pointerdown", () => {
+            if (askedTilt || typeof DeviceOrientationEvent === "undefined" ||
+                typeof DeviceOrientationEvent.requestPermission !== "function") return;
+            askedTilt = true;
+            DeviceOrientationEvent.requestPermission().catch(() => {});
+        });
+
+        function updateParallax(dt) {
+            const dx = pan.tx - pan.x, dy = pan.ty - pan.y;
+            if (Math.abs(dx) + Math.abs(dy) < 0.0005) return;
+            const k = Math.min(1, dt * 3);              // 慢慢跟上，不會一抖一抖的
+            pan.x += dx * k;
+            pan.y += dy * k;
+            applyView();
+            bubbleCanvas.style.transform = `translate(${(-pan.x * 8).toFixed(2)}px, ${(-pan.y * 5).toFixed(2)}px)`;
+            weatherCanvas.style.transform = `translate(${(-pan.x * 14).toFixed(2)}px, ${(-pan.y * 6).toFixed(2)}px)`;
+            moteCanvas.style.transform = `translate(${(pan.x * 5).toFixed(2)}px, ${(pan.y * 3).toFixed(2)}px)`;
+        }
+
+        // --- 記住設定：模式、城市、手動夜光、鬧鐘、左上角的開關（存在瀏覽器的 localStorage） ---
+        const STORE_KEY = "watch-clock-settings";
+        let restored = false, saveTimer = 0;
+        function saveSettings() {
+            if (!restored) return;                      // 還原完成前不要存，免得把預設值蓋回去
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => {
+                try {
+                    localStorage.setItem(STORE_KEY, JSON.stringify({
+                        mode, city: CITIES[cityIndex].tz, nightManual,
+                        alarm: { on: alarm.on, min: alarm.min }, settings
+                    }));
+                } catch { /* 無痕模式等情況存不了，就算了 */ }
+            }, 300);
+        }
+        function restoreSettings() {
+            let s = {};
+            try { s = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { }
+            for (const k of Object.keys(settings)) {
+                if (typeof s.settings?.[k] === "boolean") settings[k] = s.settings[k];
+            }
+            const i = CITIES.findIndex(c => c.tz === s.city);
+            if (i >= 0) cityIndex = i;
+            if (typeof s.nightManual === "number") nightManual = Math.max(0, Math.min(1, s.nightManual));
+            if (s.alarm) {
+                alarm.on = !!s.alarm.on;
+                if (Number.isInteger(s.alarm.min)) alarm.min = ((s.alarm.min % 1440) + 1440) % 1440;
+            }
+            alarm.firedKey = alarmOccurrence(Date.now()).key; // 關著的時候錯過的鬧鐘，打開時不補響
+            restored = true;
+            return Number.isInteger(s.mode) ? s.mode : M.TIME;
+        }
+
+        // --- 安裝成 App（PWA）：用網址開（http/https）時才加；直接開檔案（file://）不支援 ---
+        if (location.protocol === "http:" || location.protocol === "https:") {
+            document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "manifest.webmanifest" }));
+            if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+        }
+
         // ===== 開始走時 =====
-        setMode(0);
-        updateClock();
+        const startMode = restoreSettings();
+        renderToggles();
+        applyNight();
+        setMode(startMode);
+        applyWake();
         setInterval(updateClock, 200); // 每秒更新 5 次，秒針像機械錶一樣細步前進
     </script>
 </body>
