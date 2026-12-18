@@ -509,11 +509,11 @@
         <!-- 擦掉原本氣泡（和手錶）後的背景（蓋在原圖上面） -->
         <canvas id="bgCanvas"></canvas>
 
-        <!-- 從照片切出來的手錶（第 8-3 段）：跟著水波上下浮沉、左右搖擺 -->
-        <canvas id="watchCanvas" class="rig"></canvas>
-
-        <!-- 會動的水面（在錶盤下面；蓋在手錶上，水線才會留在水面上，看起來是手錶在水裡浮沉） -->
+        <!-- 會動的水面（在手錶後面：只有海水，手錶已經剪掉了，所以手錶本身不會跟著水波扭曲） -->
         <canvas id="waveCanvas"></canvas>
+
+        <!-- 從照片切出來的手錶（第 8-3 段）：整支是硬的，跟著水波上下浮沉、左右搖擺 -->
+        <canvas id="watchCanvas" class="rig"></canvas>
 
         <!-- viewBox 與背景圖同尺寸，裡面的座標 = 圖片上的像素座標 -->
         <svg viewBox="0 0 1920 1056" id="dialSvg" class="rig">
@@ -617,8 +617,8 @@
             </g>
         </svg>
 
-        <!-- 錶面上的水波（跟外面的水面同步晃動） -->
-        <canvas id="dialWaveCanvas" class="rig"></canvas>
+        <!-- 蓋在手錶前面的水：只有水面的藍色反光，自己跟著海浪流動，不跟手錶一起動 -->
+        <canvas id="dialWaveCanvas"></canvas>
 
         <!-- 水下的光影（第 8-2 段）：錶殼錶帶上游動的光紋、斜射下來的光束、水面的反光與漣漪、漂浮的微粒 -->
         <canvas id="causticCanvas"></canvas>
@@ -1008,9 +1008,12 @@
             }
         }
 
-        // 兩塊會動的區域：整條水面，以及錶面上的那一段
+        // 兩塊會動的區域：
+        //   BAND：整條水面（從剪掉手錶後的背景切，畫在手錶後面）
+        //   DIAL_BAND：手錶前面的那段水（只留藍色反光，畫在手錶前面，只畫在手錶目前的輪廓裡）
+        // 手錶本身不在任何一塊裡面，所以手錶是硬的，只有水在流動
         const BAND = { x: 0, y: 440, w: 1920, h: 170 };
-        const DIAL_BAND = { x: 740, y: 440, w: 410, h: 170 };
+        const DIAL_BAND = { x: 600, y: 430, w: 800, h: 190 };
         placeCanvas(waveCanvas, BAND.x, BAND.y, BAND.w, BAND.h);
         placeCanvas(dialWaveCanvas, DIAL_BAND.x, DIAL_BAND.y, DIAL_BAND.w, DIAL_BAND.h);
         const waveCtx = waveCanvas.getContext("2d");
@@ -1023,13 +1026,15 @@
             drawWaves(waveSrc, waveCtx, waveTmp, BAND.x, BAND.y, t);
 
             drawWaves(dialWaveSrc, dialWaveCtx, dialWaveTmp, DIAL_BAND.x, DIAL_BAND.y, t);
-            // 只留下錶面橢圓內的部分（錶框是硬的，不跟著水晃）
-            dialWaveCtx.globalCompositeOperation = "destination-in";
-            dialWaveCtx.beginPath();
-            dialWaveCtx.ellipse(DIAL.cx - DIAL_BAND.x, DIAL.cy - DIAL_BAND.y, DIAL.rx * 1.005, DIAL.ry * 1.005,
-                                DIAL.tilt * Math.PI / 180, 0, Math.PI * 2);
-            dialWaveCtx.fill();
-            dialWaveCtx.globalCompositeOperation = "source-over";
+            // 只留下手錶「現在」的輪廓裡面（手錶浮沉時，水光留在原地流動，不會被手錶帶著走）
+            const g = dialWaveCtx;
+            g.save();
+            g.globalCompositeOperation = "destination-in";
+            g.translate(-DIAL_BAND.x, -DIAL_BAND.y);
+            applyBob(g);
+            watchPath(g);
+            g.fill();
+            g.restore();
         }
 
         // ===== 6. 照片裡原本的氣泡 =====
@@ -1877,8 +1882,9 @@
         //   1. 照著輪廓把手錶切成一張小圖（watchCanvas）
         //   2. 照片裡原本手錶的位置，用周圍的海水顏色補平
         //   3. 每一幀依手錶底下的水面高度，讓手錶連同錶盤、錶冠、水花、夜光一起上下浮沉、左右搖擺
-        // 水面那條帶子（waveCanvas）蓋在手錶上面、不跟著動，所以水線一直留在水面，
-        // 看起來就是手錶在水裡一下浮起來、一下沉下去
+        // 手錶是硬的一整塊，不會被水波扭曲：海水（waveCanvas）在手錶後面流動，
+        // 手錶前面只疊一層水面的藍色反光（dialWaveCanvas）和水面亮線（surfaceCanvas），它們跟著海浪走、不跟手錶走，
+        // 所以看起來是「一支手錶在流動的水裡浮沉」，而不是手錶跟水連成同一個動畫
         //
         // 手錶的輪廓（圖片座標 x, y 交錯排列）：先用肉眼圈出大概範圍，在範圍裡估計「沒有手錶時的背景」，
         // 跟照片差很多的像素就是手錶，再把結果描成多邊形
@@ -2063,9 +2069,11 @@
             removePhotoBubbles();
             makePhotoBubbles();
             makeSplash();
+            // 手錶前面的水光：從還有手錶的照片切（照片裡水蓋在手錶上的那層反光）
+            dialWaveSrc = cutWater(DIAL_BAND.x, DIAL_BAND.y, DIAL_BAND.w, DIAL_BAND.h, -4, 6, 2.5);
+            separateWatch(); // 把手錶剪出來、背景補平
+            // 整條水面：從剪掉手錶後的背景切，裡面只有海水
             waveSrc = cutWater(BAND.x, BAND.y, BAND.w, BAND.h, -10, 12, 5);
-            dialWaveSrc = cutWater(DIAL_BAND.x, DIAL_BAND.y, DIAL_BAND.w, DIAL_BAND.h, 0, 0, 2.5);
-            separateWatch(); // 水面切好之後，才把手錶從背景剪出來（水面那條帶子要保留照片裡的手錶）
             // 一開始就先在水裡撒一些新氣泡，不用等它們從底部浮上來
             for (let i = 0; i < 20; i++) spawnBubble(Math.random() * IMG_W, 600 + Math.random() * 456);
             requestAnimationFrame(animate);
