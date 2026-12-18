@@ -2,11 +2,16 @@
 <html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- viewport-fit=cover：iPhone 的瀏海、底部橫條旁邊也畫滿，按鈕再用 safe-area 避開 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>時鐘</title>
     <meta name="theme-color" content="#0b1a33">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="時鐘">
     <link rel="icon" href="icons/icon-192.png">
-    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-180.png">
     <style>
         * {
             margin: 0;
@@ -25,7 +30,10 @@
             font-family: "Microsoft JhengHei", sans-serif;
             color: #f0f0f0;
             user-select: none;   /* 拖曳冒氣泡時不要反白選到文字 */
-            touch-action: none;  /* 手機上用手指拖曳時不要捲動畫面 */
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;          /* iPhone 長按不要跳出選單 */
+            -webkit-tap-highlight-color: transparent; /* 點按鈕時不要閃一塊灰色 */
+            touch-action: none;  /* 手機上用手指拖曳時不要捲動畫面、不要雙擊放大 */
         }
 
         .stage img {
@@ -143,7 +151,7 @@
         .info {
             position: fixed;
             left: 50%;
-            bottom: 5vh;
+            bottom: calc(5vh + env(safe-area-inset-bottom));
             transform: translateX(-50%);
             width: max-content;               /* 不然寬度會被擠成半個視窗，按鈕提早換行 */
             max-width: calc(100vw - 24px);
@@ -182,8 +190,8 @@
         /* 右上角的全螢幕按鈕 */
         .fullscreen {
             position: fixed;
-            top: 16px;
-            right: 16px;
+            top: calc(16px + env(safe-area-inset-top));
+            right: calc(16px + env(safe-area-inset-right));
             font: 14px "Microsoft JhengHei", sans-serif;
             padding: 4px 14px;
             border-radius: 999px;
@@ -200,9 +208,9 @@
         /* 左上角的開關：整點報時、海浪聲、滴答聲、螢幕常亮 */
         .toggles {
             position: fixed;
-            top: 16px;
-            left: 16px;
-            right: 130px;
+            top: calc(16px + env(safe-area-inset-top));
+            left: calc(16px + env(safe-area-inset-left));
+            right: calc(130px + env(safe-area-inset-right));
             display: flex;
             flex-wrap: wrap;
             gap: 6px;
@@ -235,8 +243,8 @@
         /* 資料來源標示（Open-Meteo 的資料採用 CC BY 4.0，需要註明出處） */
         .credit {
             position: fixed;
-            right: 12px;
-            bottom: 8px;
+            right: calc(12px + env(safe-area-inset-right));
+            bottom: calc(8px + env(safe-area-inset-bottom));
             font-size: 11px;
             color: #6f7b98;
             text-decoration: none;
@@ -379,7 +387,7 @@
         body.portrait .info {
             width: 100%;
             padding: 0 10px;
-            bottom: 3vh;
+            bottom: calc(3vh + env(safe-area-inset-bottom));
         }
 
         body.portrait .digital {
@@ -412,6 +420,85 @@
 
         body.portrait .crown-hint .credit-inline {
             display: inline;
+        }
+
+        /* 說明文字：用滑鼠的電腦、用手指的手機各顯示自己的操作方式 */
+        .hint-touch {
+            display: none;
+        }
+
+        @media (pointer: coarse) {
+            .hint-mouse {
+                display: none;
+            }
+
+            .hint-touch {
+                display: inline;
+            }
+
+            /* 手指比較粗：按鈕大一點比較好按 */
+            .modes button {
+                padding: 6px 14px;
+            }
+
+            .reset {
+                padding: 4px 12px;
+            }
+        }
+
+        /* 手機橫放（畫面很矮）：文字縮小、說明收起來，開關只留圖示，才不會把手錶整個蓋住 */
+        @media (orientation: landscape) and (max-height: 520px) {
+            .info {
+                bottom: calc(6px + env(safe-area-inset-bottom));
+            }
+
+            .digital {
+                font-size: 30px;
+                letter-spacing: 2px;
+            }
+
+            .date {
+                font-size: 14px;
+            }
+
+            .weather {
+                font-size: 12px;
+                margin-top: 0;
+            }
+
+            .crown-panel {
+                margin-top: 4px;
+                font-size: 12px;
+            }
+
+            .modes button {
+                padding: 3px 10px;
+            }
+
+            .crown-status {
+                margin-top: 4px;
+                min-height: 20px;
+            }
+
+            .crown-hint {
+                display: none;
+            }
+
+            .toggles .label {
+                display: none;
+            }
+
+            .toggles button,
+            .fullscreen {
+                padding: 3px 9px;
+            }
+        }
+
+        /* 很窄的手機：開關也只留圖示 */
+        @media (max-width: 340px) {
+            .toggles .label {
+                display: none;
+            }
         }
     </style>
 </head>
@@ -623,10 +710,11 @@
                 <button id="crownReset" class="reset" hidden>重設</button>
             </div>
             <div class="crown-hint">
-                <span>轉動錶冠：滾動滑鼠滾輪，或按住右上角的錶冠上下拖曳</span>
+                <span class="hint-mouse">轉動錶冠：滾動滑鼠滾輪，或按住右上角的錶冠上下拖曳</span>
+                <span class="hint-touch">轉動錶冠：在水面以上的地方上下滑動</span>
                 <span>點一下錶冠：換模式</span>
                 <span>點水面：起漣漪</span>
-                <span>F：全螢幕　M：海浪聲</span>
+                <span class="hint-mouse">F：全螢幕　M：海浪聲</span>
                 <span class="credit-inline">天氣資料：Open-Meteo.com（CC BY 4.0）</span>
             </div>
         </div>
@@ -634,10 +722,10 @@
 
     <button class="fullscreen" id="fullscreenBtn">全螢幕</button>
     <div class="toggles" id="toggles">
-        <button data-key="chime" title="每到整點輕響一聲，手錶旁冒一串氣泡">🔔 整點報時</button>
-        <button data-key="waves" title="依浪高合成的海浪聲（快捷鍵 M）">🌊 海浪聲</button>
-        <button data-key="tick" title="調時間模式時，秒針走一格響一聲">🕰️ 滴答聲</button>
-        <button data-key="wake" title="開著的時候，電腦或手機的螢幕不會自己變暗、關掉">💡 螢幕常亮</button>
+        <button data-key="chime" aria-label="整點報時" title="每到整點輕響一聲，手錶旁冒一串氣泡">🔔<span class="label"> 整點報時</span></button>
+        <button data-key="waves" aria-label="海浪聲" title="依浪高合成的海浪聲（快捷鍵 M）">🌊<span class="label"> 海浪聲</span></button>
+        <button data-key="tick" aria-label="滴答聲" title="調時間模式時，秒針走一格響一聲">🕰️<span class="label"> 滴答聲</span></button>
+        <button data-key="wake" aria-label="螢幕常亮" title="開著的時候，電腦或手機的螢幕不會自己變暗、關掉">💡<span class="label"> 螢幕常亮</span></button>
     </div>
     <a class="credit" href="https://open-meteo.com/" target="_blank" rel="noopener">天氣資料：Open-Meteo.com（CC BY 4.0）</a>
 
@@ -662,7 +750,11 @@
                 view.oy = innerHeight * 0.34 - innerHeight / 2 - (focus.y - IMG_H / 2) * view.scale;
             } else {
                 view.scale = Math.max(innerWidth / (IMG_W - 2 * PAN), innerHeight / (IMG_H - 2 * PAN));
-                view.ox = view.oy = 0;
+                view.ox = 0;
+                // 照片上下有多出來的部分時（例如手機橫放），把手錶往上挪一點，少被下方的文字蓋住
+                const slack = Math.max(0, (IMG_H * view.scale - innerHeight) / 2 - PAN * view.scale);
+                const want = innerHeight * 0.42 - innerHeight / 2 - (560 - IMG_H / 2) * view.scale;
+                view.oy = Math.max(-slack, Math.min(slack, want));
             }
             applyView();
         }
@@ -902,16 +994,17 @@
         }
 
         // 依照波動位移重畫：先逐列水平移動，再逐欄（2px 寬）垂直移動
+        // 畫質降低時（第 9 段，比較慢的手機）改成 2 列、4px 一欄，畫的次數少一半
         function drawWaves(src, ctx, tmp, ox, oy, t) {
-            const w = src.width, h = src.height;
+            const w = src.width, h = src.height, row = quality.low ? 2 : 1, col = quality.low ? 4 : 2;
             const tctx = tmp.getContext("2d");
             tctx.clearRect(0, 0, w, h);
-            for (let y = 0; y < h; y++) {
-                tctx.drawImage(src, 0, y, w, 1, waveDX(oy + y, t), y, w, 1);
+            for (let y = 0; y < h; y += row) {
+                tctx.drawImage(src, 0, y, w, row, waveDX(oy + y, t), y, w, row);
             }
             ctx.clearRect(0, 0, w, h);
-            for (let x = 0; x < w; x += 2) {
-                ctx.drawImage(tmp, x, 0, 2, h, x, waveDY(ox + x, t), 2, h);
+            for (let x = 0; x < w; x += col) {
+                ctx.drawImage(tmp, x, 0, col, h, x, waveDY(ox + x, t), col, h);
             }
         }
 
@@ -1920,19 +2013,36 @@
         }
 
         // ===== 9. 動畫迴圈 =====
+        // 自動調整畫質：平均每一幀超過 24 毫秒（不到 40 fps）、連續 3 秒，就改用省力的畫法：
+        // 水面少畫一半、光紋和光束隔幀才更新、水中微粒減半。只會往下調，不會調回來（免得一直切換）
+        const quality = { low: false, avg: 16, slow: 0, frame: 0 };
+        function watchFrameRate(dt) {
+            if (quality.low) return;
+            quality.avg += (dt * 1000 - quality.avg) * 0.05;
+            quality.slow = quality.avg > 24 ? quality.slow + dt : 0;
+            if (quality.slow > 3) {
+                quality.low = true;
+                motes.length = 60;
+            }
+        }
+
         let lastTime = performance.now();
         function animate(now) {
             const t = now / 1000;
             const dt = Math.min(0.1, (now - lastTime) / 1000); // 切換分頁回來時不要一次跳太多
             lastTime = now;
+            watchFrameRate(dt);
+            const skip = quality.low && quality.frame++ % 2 === 1; // 省力模式：這一幀不更新光紋、光束
             waveAmp += (waveAmpTarget - waveAmp) * Math.min(1, dt * 0.8); // 約 2～3 秒換到新的浪高
             while (taps.length && t - taps[0].t0 > 5) taps.shift();      // 點水面的水波 5 秒後就平了
             updateParallax(dt);
             updateBob(t, dt);
             drawWater(t);
             updateUnderMask(t);
-            drawCaustics(dt);
-            drawRays(t);
+            if (!skip) {
+                drawCaustics(quality.low ? dt * 2 : dt);
+                drawRays(t);
+            }
             drawSurface(t, dt);
             updateMotes(t, dt);
             updatePhotoBubbles(t, dt);
@@ -2141,6 +2251,7 @@
             splash.period = 3;
             bob.vy -= 40;                      // 手錶被氣泡往上頂一下
             playChime();                       // 提示音（第 12 段）
+            navigator.vibrate?.([300, 150, 300, 150, 600]); // 手機震動（Android；iPhone 不支援就略過）
             notify(title, body);               // 系統通知：切到別的視窗也看得到
         }
 
@@ -2303,12 +2414,15 @@
         // --- 滑鼠、手指、鍵盤操作 ---
         // 錶冠在照片中的位置（圖片座標）：「REG. T.M.」護橋窗口裡那顆有齒紋的錶冠，用斜放的橢圓判斷
         const CROWN = { x: 1095, y: 288, rx: 52, ry: 34, angle: 33 };
+        // 手機、平板（手指點）：錶冠在畫面上很小，判斷範圍放大 1.6 倍比較好點
+        const TOUCH = matchMedia("(pointer: coarse)").matches;
+        const CROWN_SLACK = TOUCH ? 1.6 : 1;
         function isOverCrown(p) {
             p = toWatchPoint(p);                      // 手錶在浮沉，先換回手錶沒動時的位置
             const a = CROWN.angle * Math.PI / 180, dx = p.x - CROWN.x, dy = p.y - CROWN.y;
             const u = dx * Math.cos(a) + dy * Math.sin(a);
             const v = -dx * Math.sin(a) + dy * Math.cos(a);
-            return (u / CROWN.rx) ** 2 + (v / CROWN.ry) ** 2 <= 1;
+            return (u / (CROWN.rx * CROWN_SLACK)) ** 2 + (v / (CROWN.ry * CROWN_SLACK)) ** 2 <= 1;
         }
 
         // 滾輪：在畫面任何地方滾都算轉錶冠（Ctrl + 滾輪留給瀏覽器縮放）
@@ -2320,10 +2434,14 @@
         }, { passive: false });
 
         // 按住錶冠上下拖曳 = 轉動；沒拖動就放開 = 點一下，換下一個模式
+        // 手指：手機上沒有滾輪，所以在水面以上的任何地方（天空、手錶上）上下滑動都算轉錶冠
         addEventListener("pointerdown", e => {
-            if (e.button !== 0 || e.target.closest?.("button, a")) return;
-            if (!isOverCrown(toImagePoint(e))) return;
-            crown.drag = { y: e.clientY, moved: 0 };
+            if (e.button !== 0 || e.target.closest?.("button, a, .info, .toggles")) return;
+            const p = toImagePoint(e);
+            if (isOverCrown(p)) crown.drag = { y: e.clientY, moved: 0, swipe: false };
+            else if (e.pointerType !== "mouse" && !isOnSurface(p) && !isUnderwater(p)) {
+                crown.drag = { y: e.clientY, moved: 0, swipe: true };
+            } else return;
             document.body.style.cursor = "grabbing";
         });
         addEventListener("pointermove", e => {
@@ -2340,7 +2458,7 @@
         });
         addEventListener("pointerup", () => {
             if (!crown.drag) return;
-            if (crown.drag.moved < 4) setMode(mode + 1);
+            if (crown.drag.moved < 4 && !crown.drag.swipe) setMode(mode + 1); // 只有點錶冠本身才換模式
             crown.drag = null;
             document.body.style.cursor = "grab";
         });
@@ -2548,13 +2666,23 @@
         // ===== 12. 倒數計時的提示音、系統通知，與全螢幕 =====
         // 瀏覽器規定使用者點過或按過鍵之後，網頁才能出聲音，所以在點擊／按鍵時先把音效準備好
         let audioCtx = null;
+        // iPhone 比較嚴格：要在手指「放開」（touchend）時、播一小段無聲的聲音，才算真的解鎖；
+        // 接電話、切到背景回來後狀態會變成 interrupted，要再 resume 一次
         function unlockAudio() {
-            if (!window.AudioContext) return;
-            audioCtx ??= new AudioContext();
-            if (audioCtx.state === "suspended") audioCtx.resume();
+            const AC = window.AudioContext || window.webkitAudioContext; // 舊版 iPhone 只有 webkitAudioContext
+            if (!AC) return;
+            if (!audioCtx) {
+                audioCtx = new AC();
+                const silent = audioCtx.createBufferSource();
+                silent.buffer = audioCtx.createBuffer(1, 1, 22050);
+                silent.connect(audioCtx.destination);
+                silent.start(0);
+            }
+            if (audioCtx.state !== "running") audioCtx.resume().catch(() => {});
             if (settings.waves) startWaveSound(); // 上次開著海浪聲：第一次點畫面時才能開始播（第 14 段）
         }
         addEventListener("pointerdown", unlockAudio);
+        addEventListener("touchend", unlockAudio);
         addEventListener("keydown", unlockAudio);
 
         // 「叮叮叮」三個音一組，響三次
@@ -2599,11 +2727,16 @@
                 Promise.resolve(Notification.requestPermission()).catch(() => {});
             }
         }
-        function notify(title, body) {
+        // 手機（Android、加到主畫面的 iPhone）不能直接 new Notification，要透過 Service Worker 發；
+        // 電腦上直接開檔案時沒有 Service Worker，就用 new Notification
+        async function notify(title, body) {
             if (!("Notification" in window) || Notification.permission !== "granted") return;
+            const opts = { body, tag: "clock-alert", renotify: true, icon: "icons/icon-192.png", badge: "icons/icon-192.png" };
             try {
-                new Notification(title, { body, tag: "clock-alert", icon: "icons/icon-192.png" });
-            } catch { /* 有些瀏覽器（例如手機）不能直接 new Notification，就只靠畫面和聲音提醒 */ }
+                const reg = await navigator.serviceWorker?.getRegistration();
+                if (reg) await reg.showNotification(title, opts);
+                else new Notification(title, opts);
+            } catch { /* 發不出來就只靠畫面和聲音提醒 */ }
         }
 
         // 全螢幕：右上角的按鈕或按 F
@@ -2971,14 +3104,16 @@
             pan.tx = clamp1(e.gamma / 20);
             pan.ty = clamp1((e.beta - tiltBase) / 20);
         });
-        // iPhone 要先問過才能讀傾斜角度：第一次點畫面時問
+        // iPhone 要先問過才能讀傾斜角度：第一次點畫面（手指放開）時問
         let askedTilt = false;
-        addEventListener("pointerdown", () => {
+        function askTilt() {
             if (askedTilt || typeof DeviceOrientationEvent === "undefined" ||
                 typeof DeviceOrientationEvent.requestPermission !== "function") return;
             askedTilt = true;
-            DeviceOrientationEvent.requestPermission().catch(() => {});
-        });
+            DeviceOrientationEvent.requestPermission().catch(() => askedTilt = false); // 沒問成功，下次點再問
+        }
+        addEventListener("touchend", askTilt);
+        addEventListener("click", askTilt);
 
         function updateParallax(dt) {
             const dx = pan.tx - pan.x, dy = pan.ty - pan.y;

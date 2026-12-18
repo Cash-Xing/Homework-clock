@@ -1,10 +1,13 @@
 // Service Worker：把時鐘需要的檔案存起來，沒有網路時也能打開（天氣資料除外）
 // 改了檔案後把 CACHE 的版本號加一，使用者下次打開就會換成新的
-const CACHE = "clock-v1";
+const CACHE = "clock-v2";
 const FILES = [
+    "./",
+    "./index.html",
     "./時鐘.html",
     "./background.webp",
     "./manifest.webmanifest",
+    "./icons/icon-180.png",
     "./icons/icon-192.png",
     "./icons/icon-512.png",
     "./icons/icon-maskable-512.png"
@@ -19,6 +22,15 @@ self.addEventListener("activate", e => {
     e.waitUntil(caches.keys()
         .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
         .then(() => self.clients.claim()));
+});
+
+// 點系統通知（倒數、鬧鐘）：回到已經開著的時鐘；沒開著就打開一個
+self.addEventListener("notificationclick", e => {
+    e.notification.close();
+    e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+        const open = list.find(c => "focus" in c);
+        return open ? open.focus() : self.clients.openWindow("./時鐘.html");
+    }));
 });
 
 // 網頁本身：先連網拿最新的（改了程式重新整理馬上看得到），沒網路才用存起來的
