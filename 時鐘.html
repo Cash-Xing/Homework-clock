@@ -74,12 +74,6 @@
             display: block;
         }
 
-        /* 錶面上的水：只留下偏藍的亮光，再用 screen 疊上去（只加亮、不遮住指針） */
-        #dialWaveCanvas {
-            filter: url(#waterLight);
-            mix-blend-mode: screen;
-        }
-
         /* 照片裡的氣泡、水花：只存「比背景亮多少」，用相加的方式疊回去 */
         #photoBubbleCanvas,
         #splashCanvas {
@@ -540,24 +534,6 @@
                     <feDropShadow dx="-1.6" dy="2.2" stdDeviation="1.2" flood-color="#000" flood-opacity="0.75" />
                 </filter>
 
-                <!--
-                    水面濾鏡：從原圖只留下「偏藍的亮光」（水波與反光），
-                    金色（紅 > 藍）的部分會被去掉，避免原本錶面的字和刻度殘影透出來。
-                -->
-                <filter id="waterLight" color-interpolation-filters="sRGB">
-                    <feColorMatrix in="SourceGraphic" type="matrix" result="blueMask"
-                        values="0 0 0 0 1
-                                0 0 0 0 1
-                                0 0 0 0 1
-                               -8 0 8 0 0" />
-                    <feComposite in="SourceGraphic" in2="blueMask" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="water" />
-                    <feComponentTransfer in="water">
-                        <feFuncR type="linear" slope="1.25" intercept="-0.1" />
-                        <feFuncG type="linear" slope="1.25" intercept="-0.1" />
-                        <feFuncB type="linear" slope="1.25" intercept="-0.1" />
-                    </feComponentTransfer>
-                </filter>
-
                 <!-- 錶面的可視範圍（半徑 100 的圓，經過 JS 設定的變形後剛好是照片中的橢圓） -->
                 <clipPath id="dialClip">
                     <circle id="clipCircle" r="100.5" />
@@ -617,8 +593,8 @@
             </g>
         </svg>
 
-        <!-- 蓋在手錶前面的水：只有水面的藍色反光，自己跟著海浪流動，不跟手錶一起動 -->
-        <canvas id="dialWaveCanvas"></canvas>
+        <!-- 手錶上的水線：水面那條亮線、水面以下淡淡的藍色，高度跟著海浪，不跟著手錶 -->
+        <canvas id="waterlineCanvas"></canvas>
 
         <!-- 水下的光影（第 8-2 段）：錶殼錶帶上游動的光紋、斜射下來的光束、水面的反光與漣漪、漂浮的微粒 -->
         <canvas id="causticCanvas"></canvas>
@@ -894,7 +870,7 @@
         const bgImg = document.getElementById("bgImg");
         const bgCanvas = document.getElementById("bgCanvas");
         const waveCanvas = document.getElementById("waveCanvas");
-        const dialWaveCanvas = document.getElementById("dialWaveCanvas");
+        const waterlineCanvas = document.getElementById("waterlineCanvas");
         const bubbleCanvas = document.getElementById("bubbleCanvas");
 
         // 照片中水面的上緣（SURFACE）與水波下緣（BOTTOM），圖片座標 [x, y]
@@ -1008,33 +984,71 @@
             }
         }
 
-        // 兩塊會動的區域：
-        //   BAND：整條水面（從剪掉手錶後的背景切，畫在手錶後面）
-        //   DIAL_BAND：手錶前面的那段水（只留藍色反光，畫在手錶前面，只畫在手錶目前的輪廓裡）
-        // 手錶本身不在任何一塊裡面，所以手錶是硬的，只有水在流動
+        // 兩個跟水有關的圖層：
+        //   BAND：整條會動的水面（從剪掉手錶後的背景切，畫在手錶後面），手錶本身不在裡面，所以手錶是硬的
+        //   LINE_BAND：手錶上的水線。不拿照片裡的水去貼（貼在錶殼上會像貼紙），
+        //              而是依「現在的水面高度」畫：一條細細的亮線（水碰到錶殼的地方），
+        //              下面一層越深越淡的藍色（錶殼泡在水裡）。高度跟著海浪，不跟著手錶，
+        //              手錶浮起來時水線就在錶殼上往下滑，沉下去時往上淹
         const BAND = { x: 0, y: 440, w: 1920, h: 170 };
-        const DIAL_BAND = { x: 600, y: 430, w: 800, h: 190 };
+        const LINE_BAND = { x: 600, y: 420, w: 800, h: 200 };
         placeCanvas(waveCanvas, BAND.x, BAND.y, BAND.w, BAND.h);
-        placeCanvas(dialWaveCanvas, DIAL_BAND.x, DIAL_BAND.y, DIAL_BAND.w, DIAL_BAND.h);
+        placeCanvas(waterlineCanvas, LINE_BAND.x, LINE_BAND.y, LINE_BAND.w, LINE_BAND.h);
         const waveCtx = waveCanvas.getContext("2d");
-        const dialWaveCtx = dialWaveCanvas.getContext("2d");
+        const waterlineCtx = waterlineCanvas.getContext("2d");
         const waveTmp = makeCanvas(BAND.w, BAND.h);
-        const dialWaveTmp = makeCanvas(DIAL_BAND.w, DIAL_BAND.h);
-        let waveSrc = null, dialWaveSrc = null; // 圖片載入後才切
+        let waveSrc = null; // 圖片載入後才切
+
+        // 水面以下的藍色：分成好幾條跟著水面彎曲的帶子，越往下越淡（照片裡深一點的地方本來就是藍的，不用再加）
+        const WATER_TINT = [0.36, 0.32, 0.28, 0.24, 0.20, 0.16, 0.12, 0.09, 0.06, 0.04, 0.02];
+        const TINT_STEP = 8;
 
         function drawWater(t) {
             drawWaves(waveSrc, waveCtx, waveTmp, BAND.x, BAND.y, t);
+            drawWaterline(t);
+        }
 
-            drawWaves(dialWaveSrc, dialWaveCtx, dialWaveTmp, DIAL_BAND.x, DIAL_BAND.y, t);
-            // 只留下手錶「現在」的輪廓裡面（手錶浮沉時，水光留在原地流動，不會被手錶帶著走）
-            const g = dialWaveCtx;
-            g.save();
+        function drawWaterline(t) {
+            const g = waterlineCtx, x0 = LINE_BAND.x - 10, x1 = LINE_BAND.x + LINE_BAND.w + 10;
+            const ys = [];
+            for (let x = x0; x <= x1; x += 8) ys.push([x, surfaceAt(x, t)]);
+            const strip = (d0, d1) => {                 // 水面往下 d0～d1 px 的那條帶子
+                g.beginPath();
+                for (const [x, y] of ys) g.lineTo(x, y + d0);
+                for (let i = ys.length - 1; i >= 0; i--) g.lineTo(ys[i][0], ys[i][1] + d1);
+                g.closePath();
+            };
+
+            g.setTransform(1, 0, 0, 1, -LINE_BAND.x, -LINE_BAND.y);
+            g.clearRect(LINE_BAND.x, LINE_BAND.y, LINE_BAND.w, LINE_BAND.h);
+
+            // 1) 泡在水裡的部分：藍色，越深越淡
+            WATER_TINT.forEach((a, k) => {
+                strip(k * TINT_STEP, (k + 1) * TINT_STEP);
+                g.fillStyle = `rgba(20, 62, 105, ${a})`;
+                g.fill();
+            });
+
+            // 2) 水碰到錶殼的地方：一條細亮線，下面一點點反光（晚上暗一些）
+            const light = 0.35 + 0.65 * daylight();
+            strip(0, 7);
+            g.fillStyle = `rgba(150, 200, 245, ${0.12 * light})`;
+            g.fill();
+            strip(0, 2.5);
+            g.fillStyle = `rgba(185, 225, 255, ${0.22 * light})`;
+            g.fill();
+            g.beginPath();
+            for (const [x, y] of ys) g.lineTo(x, y);
+            g.strokeStyle = `rgba(225, 242, 255, ${0.75 * light})`;
+            g.lineWidth = 1.3;
+            g.stroke();
+
+            // 只留在手錶「現在」的輪廓裡面（外面的水已經是真的水了）
             g.globalCompositeOperation = "destination-in";
-            g.translate(-DIAL_BAND.x, -DIAL_BAND.y);
             applyBob(g);
             watchPath(g);
             g.fill();
-            g.restore();
+            g.globalCompositeOperation = "source-over";
         }
 
         // ===== 6. 照片裡原本的氣泡 =====
@@ -1883,7 +1897,7 @@
         //   2. 照片裡原本手錶的位置，用周圍的海水顏色補平
         //   3. 每一幀依手錶底下的水面高度，讓手錶連同錶盤、錶冠、水花、夜光一起上下浮沉、左右搖擺
         // 手錶是硬的一整塊，不會被水波扭曲：海水（waveCanvas）在手錶後面流動，
-        // 手錶前面只疊一層水面的藍色反光（dialWaveCanvas）和水面亮線（surfaceCanvas），它們跟著海浪走、不跟手錶走，
+        // 手錶前面只畫水線（waterlineCanvas：亮線＋水面下淡淡的藍）和水面亮線（surfaceCanvas），它們跟著海浪走、不跟手錶走，
         // 所以看起來是「一支手錶在流動的水裡浮沉」，而不是手錶跟水連成同一個動畫
         //
         // 手錶的輪廓（圖片座標 x, y 交錯排列）：先用肉眼圈出大概範圍，在範圍裡估計「沒有手錶時的背景」，
@@ -1937,6 +1951,7 @@
             g.globalCompositeOperation = "destination-in";
             g.drawImage(mask, 0, 0);
             g.globalCompositeOperation = "source-over";
+            removeWaterFromWatch(g);
 
             fillBehindWatch();
 
@@ -1947,6 +1962,32 @@
                 el.style.transformOrigin = `${ox}px ${oy}px`;
                 return el;
             });
+        }
+
+        // 照片裡水線附近，有一層水「蓋在」錶殼、錶耳前面（亮亮的藍色水膜）。
+        // 剪下來的手錶如果留著它，水膜會跟著手錶一起動，看起來像黏在錶殼上，
+        // 所以把水線附近「又亮又偏藍」的像素變透明，讓後面真的在流動的水透出來。
+        // 金色錶殼（紅 > 藍）、暗暗的藍色錶帶（不夠亮）都不會被擦到
+        function removeWaterFromWatch(g) {
+            const { x: bx, y: by, w } = WATCH_BOX;
+            const top = 430, bottom = 620;           // 只處理水線附近這幾列（圖片座標）
+            const img = g.getImageData(0, top - by, w, bottom - top), d = img.data;
+            const smooth = (v, a, b) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+            for (let row = 0; row < bottom - top; row++) {
+                const y = top + row;
+                for (let col = 0; col < w; col++) {
+                    const x = bx + col;
+                    // 只在照片的水波範圍內（水面上緣往上 15px 到水波下緣往下 15px），上下邊緣慢慢收
+                    const s = lineY(SURFACE, x), e = lineY(BOTTOM, x);
+                    const band = Math.min(smooth(y, s - 15, s - 5), 1 - smooth(y, e + 5, e + 15));
+                    if (band <= 0) continue;
+                    const i = (row * w + col) * 4, r = d[i], gr = d[i + 1], b = d[i + 2];
+                    const lum = 0.3 * r + 0.59 * gr + 0.11 * b;
+                    const water = smooth(lum, 45, 95) * smooth(b - r, 10, 40) * band;
+                    d[i + 3] *= 1 - water;
+                }
+            }
+            g.putImageData(img, 0, top - by);
         }
 
         // 把照片裡的手錶擦掉：在 1/8 大小的圖上把手錶挖空，反覆「模糊後墊在底下」，
@@ -2069,8 +2110,6 @@
             removePhotoBubbles();
             makePhotoBubbles();
             makeSplash();
-            // 手錶前面的水光：從還有手錶的照片切（照片裡水蓋在手錶上的那層反光）
-            dialWaveSrc = cutWater(DIAL_BAND.x, DIAL_BAND.y, DIAL_BAND.w, DIAL_BAND.h, -4, 6, 2.5);
             separateWatch(); // 把手錶剪出來、背景補平
             // 整條水面：從剪掉手錶後的背景切，裡面只有海水
             waveSrc = cutWater(BAND.x, BAND.y, BAND.w, BAND.h, -10, 12, 5);
