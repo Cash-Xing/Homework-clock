@@ -1,5 +1,5 @@
 # 時鐘作業
-##https://cash-xing.github.io/Homework-clock/
+## https://cash-xing.github.io/Homework-clock/ 點我看時鐘!!
 
 ### 怎麼操作
 - **轉錶冠**：在畫面上滾動滑鼠滾輪，或按住右上角的錶冠上下拖曳（往上 = 往前轉）。鍵盤的 ↑ ↓ 也可以。轉的時候錶冠的齒紋會跟著轉。
